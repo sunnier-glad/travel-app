@@ -1,0 +1,6 @@
+{
+  "name": "心途",
+  "description": "基于“The Quiet Journey”慢生活理念的高端定制化旅行画板与AI行程策划工坊。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

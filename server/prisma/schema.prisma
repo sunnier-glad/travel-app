@@ -1,0 +1,314 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider          = "mysql"
+  url               = env("DATABASE_URL")
+  shadowDatabaseUrl = env("SHADOW_DATABASE_URL")
+}
+
+model User {
+  id            String         @id @default(cuid())
+  email         String         @unique
+  passwordHash  String
+  nickname      String
+  avatar        String         @default("")
+  bio           String         @default("")
+  birthday      String         @default("")
+  hobbies       String         @default("")
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  posts         Post[]
+  comments      Comment[]
+  likes         Like[]
+  collections   Collection[]
+  drafts        Draft[]
+  travelPlans   TravelPlan[]
+  notifications Notification[]
+  conversationsA Conversation[]  @relation("ConversationParticipantA")
+  conversationsB Conversation[]  @relation("ConversationParticipantB")
+  sentMessages   DirectMessage[]
+  friendRequestsSent     FriendRequest[] @relation("FriendRequestRequester")
+  friendRequestsReceived FriendRequest[] @relation("FriendRequestAddressee")
+  friendshipsA           Friendship[]    @relation("FriendshipUserA")
+  friendshipsB           Friendship[]    @relation("FriendshipUserB")
+  checkins               Checkin[]
+  tripMateRequestsSent    TripMateRequest[] @relation("TripMateRequestRequester")
+  tripMateRequestsReceived TripMateRequest[] @relation("TripMateRequestAuthor")
+  emailVerificationCodes EmailVerificationCode[]
+  aiGameState            AiGameState?
+  aiGameRounds           AiGameRound[]
+}
+
+model Post {
+  id          String       @id @default(cuid())
+  authorId    String
+  title       String
+  excerpt     String       @db.VarChar(220)
+  content     String       @db.Text
+  location    String
+  destination String
+  category    String
+  coverImage  String       @db.VarChar(1000)
+  isRecruiting    Boolean  @default(false)
+  tripStartDate   String   @default("")
+  tripPeopleLimit String   @default("")
+  tripBudget      String   @default("")
+  tripPreference  String   @default("") @db.VarChar(500)
+  viewCount   Int          @default(0)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  author      User         @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  comments    Comment[]
+  likes       Like[]
+  collections Collection[]
+  images      PostImage[]
+  tripMateRequests TripMateRequest[]
+
+  @@index([authorId])
+  @@index([category])
+  @@index([destination])
+}
+
+model PostImage {
+  id        String   @id @default(cuid())
+  postId    String
+  url       String   @db.VarChar(1000)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@index([postId])
+  @@index([sortOrder])
+}
+
+model Comment {
+  id        String   @id @default(cuid())
+  postId    String
+  userId    String
+  content   String   @db.Text
+  createdAt DateTime @default(now())
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([postId])
+  @@index([userId])
+}
+
+model Like {
+  id        String   @id @default(cuid())
+  postId    String
+  userId    String
+  createdAt DateTime @default(now())
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId])
+  @@index([userId])
+}
+
+model Collection {
+  id        String   @id @default(cuid())
+  postId    String
+  userId    String
+  createdAt DateTime @default(now())
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId])
+  @@index([userId])
+}
+
+model Draft {
+  id          String   @id @default(cuid())
+  userId      String
+  title       String   @default("")
+  content     String   @db.Text
+  location    String   @default("")
+  destination String   @default("")
+  category    String   @default("城市漫步")
+  coverImage  String   @default("") @db.VarChar(1000)
+  isRecruiting    Boolean  @default(false)
+  tripStartDate   String   @default("")
+  tripPeopleLimit String   @default("")
+  tripBudget      String   @default("")
+  tripPreference  String   @default("") @db.VarChar(500)
+  updatedAt   DateTime @updatedAt
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model TravelPlan {
+  id          String   @id @default(cuid())
+  userId      String
+  title       String
+  destination String
+  fromCity    String
+  budget      String
+  days        Int
+  people      String
+  transport   String
+  stay        String
+  preferences String   @db.Text
+  summary     String   @db.Text
+  itinerary   String   @db.Text
+  references  String   @db.Text
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([destination])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  type      String
+  title     String
+  content   String
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Conversation {
+  id             String          @id @default(cuid())
+  participantAId String
+  participantBId String
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  participantA   User            @relation("ConversationParticipantA", fields: [participantAId], references: [id], onDelete: Cascade)
+  participantB   User            @relation("ConversationParticipantB", fields: [participantBId], references: [id], onDelete: Cascade)
+  messages       DirectMessage[]
+
+  @@unique([participantAId, participantBId])
+  @@index([participantBId])
+}
+
+model DirectMessage {
+  id             String       @id @default(cuid())
+  conversationId String
+  senderId       String
+  content        String       @db.Text
+  read           Boolean      @default(false)
+  createdAt      DateTime     @default(now())
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender         User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId])
+  @@index([senderId])
+}
+
+model FriendRequest {
+  id          String   @id @default(cuid())
+  requesterId String
+  addresseeId String
+  status      String   @default("pending")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  requester   User     @relation("FriendRequestRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  addressee   User     @relation("FriendRequestAddressee", fields: [addresseeId], references: [id], onDelete: Cascade)
+
+  @@unique([requesterId, addresseeId])
+  @@index([addresseeId])
+  @@index([status])
+}
+
+model Friendship {
+  id        String   @id @default(cuid())
+  userAId   String
+  userBId   String
+  createdAt DateTime @default(now())
+  userA     User     @relation("FriendshipUserA", fields: [userAId], references: [id], onDelete: Cascade)
+  userB     User     @relation("FriendshipUserB", fields: [userBId], references: [id], onDelete: Cascade)
+
+  @@unique([userAId, userBId])
+  @@index([userBId])
+}
+
+model TripMateRequest {
+  id          String   @id @default(cuid())
+  postId      String
+  authorId    String
+  requesterId String
+  message     String   @default("") @db.VarChar(500)
+  status      String   @default("pending")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  post        Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  author      User     @relation("TripMateRequestAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  requester   User     @relation("TripMateRequestRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, requesterId])
+  @@index([authorId])
+  @@index([requesterId])
+  @@index([status])
+}
+
+model Checkin {
+  id          String   @id @default(cuid())
+  userId      String
+  title       String
+  location    String
+  destination String   @default("")
+  placeName   String   @default("")
+  placeAddress String  @default("") @db.VarChar(500)
+  longitude   Float?
+  latitude    Float?
+  amapPoiId   String   @default("") @db.VarChar(120)
+  stage       String   @default("景点")
+  note        String   @default("") @db.Text
+  coverImage  String   @default("") @db.VarChar(1000)
+  visitedAt   DateTime
+  createdAt   DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([visitedAt])
+}
+
+model EmailVerificationCode {
+  id        String   @id @default(cuid())
+  userId    String?
+  email     String
+  code      String   @db.VarChar(6)
+  purpose   String   @default("register") @db.VarChar(40)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime @default(now())
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([email, purpose, createdAt])
+  @@index([expiresAt])
+}
+
+model AiGameState {
+  userId          String   @id
+  aiPlanCredits   Int      @default(0)
+  dailyGameLimit  Int      @default(5)
+  dailyGamePlayed Int      @default(0)
+  dailyGameWon    Int      @default(0)
+  dailyResetDate  String   @default("") @db.VarChar(20)
+  updatedAt       DateTime @updatedAt
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model AiGameRound {
+  id            String    @id @default(cuid())
+  userId        String
+  status        String    @default("started") @db.VarChar(20)
+  startedAt     DateTime  @default(now())
+  finishedAt    DateTime?
+  won           Boolean?
+  durationMs    Int?
+  rewardCredits Int       @default(0)
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, startedAt])
+  @@index([status])
+}

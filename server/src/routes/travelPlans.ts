@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireAuth, type AuthedRequest } from "../middleware/auth.js";
 import { HttpError } from "../middleware/error.js";
 import { prisma } from "../prisma.js";
+import { parseStoredRouteSegments, parseStoredRouteStops } from "../services/tripPlanRoutes.js";
 import { asyncRoute } from "./helpers.js";
 
 const router = Router();
@@ -19,7 +20,39 @@ const savePlanSchema = z.object({
   preferences: z.array(z.string()).default([]),
   summary: z.string().trim().min(1),
   itinerary: z.array(z.object({ title: z.string(), items: z.array(z.string()) })).default([]),
-  references: z.array(z.object({ id: z.string(), title: z.string(), location: z.string(), destination: z.string() })).default([])
+  references: z.array(z.object({ id: z.string(), title: z.string(), location: z.string(), destination: z.string() })).default([]),
+  routeMode: z.enum(["driving", "walking", "transit", "mixed"]).default("mixed"),
+  routeStops: z
+    .array(
+      z.object({
+        id: z.string().trim(),
+        dayIndex: z.coerce.number().int().min(0),
+        order: z.coerce.number().int().min(0),
+        name: z.string().trim().min(1),
+        type: z.enum(["start", "transport", "spot", "food", "stay", "other"]),
+        description: z.string().trim().default(""),
+        amapPoiId: z.string().trim().default(""),
+        longitude: z.coerce.number().nullable().optional().default(null),
+        latitude: z.coerce.number().nullable().optional().default(null),
+        resolvedAddress: z.string().trim().default(""),
+        resolutionStatus: z.enum(["pending", "resolved", "failed"]).default("pending")
+      })
+    )
+    .default([]),
+  routeSegments: z
+    .array(
+      z.object({
+        id: z.string().trim(),
+        fromStopId: z.string().trim().min(1),
+        toStopId: z.string().trim().min(1),
+        mode: z.enum(["driving", "walking", "transit", "mixed"]),
+        status: z.enum(["line", "planned", "failed"]),
+        polyline: z.array(z.string()).default([]),
+        distanceText: z.string().trim().default(""),
+        durationText: z.string().trim().default("")
+      })
+    )
+    .default([])
 });
 
 function parseJsonArray<T>(value: string): T[] {
@@ -45,6 +78,9 @@ function serializePlan(plan: {
   summary: string;
   itinerary: string;
   references: string;
+  routeMode: string;
+  routeStops: string;
+  routeSegments: string;
   createdAt: Date;
   updatedAt: Date;
 }) {
@@ -62,6 +98,9 @@ function serializePlan(plan: {
     summary: plan.summary,
     itinerary: parseJsonArray<{ title: string; items: string[] }>(plan.itinerary),
     references: parseJsonArray<{ id: string; title: string; location: string; destination: string }>(plan.references),
+    routeMode: plan.routeMode === "driving" || plan.routeMode === "walking" || plan.routeMode === "transit" ? plan.routeMode : "mixed",
+    routeStops: parseStoredRouteStops(plan.routeStops),
+    routeSegments: parseStoredRouteSegments(plan.routeSegments),
     createdAt: plan.createdAt.toISOString(),
     updatedAt: plan.updatedAt.toISOString()
   };
@@ -100,10 +139,47 @@ router.post(
         preferences: JSON.stringify(input.preferences),
         summary: input.summary,
         itinerary: JSON.stringify(input.itinerary),
-        references: JSON.stringify(input.references)
+        references: JSON.stringify(input.references),
+        routeMode: input.routeMode,
+        routeStops: JSON.stringify(input.routeStops),
+        routeSegments: JSON.stringify(input.routeSegments)
       }
     });
     res.status(201).json(serializePlan(plan));
+  })
+);
+
+router.patch(
+  "/:id",
+  requireAuth,
+  asyncRoute(async (req, res) => {
+    const userId = (req as AuthedRequest).userId!;
+    const input = savePlanSchema.parse(req.body);
+    const plan = await prisma.travelPlan.findUnique({ where: { id: req.params.id } });
+    if (!plan || plan.userId !== userId) throw new HttpError(404, "旅行方案不存在。");
+
+    const updated = await prisma.travelPlan.update({
+      where: { id: plan.id },
+      data: {
+        title: input.title,
+        destination: input.destination,
+        fromCity: input.fromCity,
+        budget: input.budget,
+        days: input.days,
+        people: input.people,
+        transport: input.transport,
+        stay: input.stay,
+        preferences: JSON.stringify(input.preferences),
+        summary: input.summary,
+        itinerary: JSON.stringify(input.itinerary),
+        references: JSON.stringify(input.references),
+        routeMode: input.routeMode,
+        routeStops: JSON.stringify(input.routeStops),
+        routeSegments: JSON.stringify(input.routeSegments)
+      }
+    });
+
+    res.json(serializePlan(updated));
   })
 );
 

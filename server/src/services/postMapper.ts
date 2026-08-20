@@ -1,5 +1,4 @@
 import type { Prisma } from "@prisma/client";
-import { getTripMateStatus } from "./tripMateStatus.js";
 
 export const postInclude = {
   author: true,
@@ -20,7 +19,9 @@ type PostWithRelations = Prisma.PostGetPayload<{
 
 export function mapPost(post: PostWithRelations, viewerId?: string) {
   const imageUrls = post.images.length ? post.images.map((image) => image.url) : [post.coverImage].filter(Boolean);
-  const tripMateStatus = getTripMateStatus(post);
+  const tripMateAcceptedCount = post.tripMateRequests.filter((request) => request.status === "accepted").length;
+  const tripMatePeopleLimit = Number.parseInt(post.tripPeopleLimit.match(/\d+/)?.[0] ?? "", 10);
+  const tripMateIsFull = Boolean(post.isRecruiting && Number.isFinite(tripMatePeopleLimit) && tripMatePeopleLimit > 0 && tripMateAcceptedCount >= tripMatePeopleLimit);
 
   return {
     id: post.id,
@@ -38,8 +39,8 @@ export function mapPost(post: PostWithRelations, viewerId?: string) {
     tripPeopleLimit: post.tripPeopleLimit,
     tripBudget: post.tripBudget,
     tripPreference: post.tripPreference,
-    tripMateAcceptedCount: tripMateStatus.acceptedCount,
-    tripMateIsFull: tripMateStatus.isFull,
+    tripMateAcceptedCount,
+    tripMateIsFull,
     createdAt: post.createdAt.toISOString(),
     readCount: post.viewCount,
     likeCount: post.likes.length,

@@ -1,4 +1,4 @@
-﻿import fs from "node:fs";
+import fs from "node:fs";
 import path from "node:path";
 import { Router } from "express";
 import multer from "multer";
@@ -8,8 +8,6 @@ import { HttpError } from "../middleware/error.js";
 import { prisma } from "../prisma.js";
 import { createCommentSchema, createPostSchema, updatePostSchema } from "../schemas/posts.js";
 import { mapPost, postInclude } from "../services/postMapper.js";
-import { getTripMateStatus } from "../services/tripMateStatus.js";
-import { buildUploadFilename } from "../services/uploadFilename.js";
 import { asyncRoute, createExcerpt } from "./helpers.js";
 
 const router = Router();
@@ -24,13 +22,18 @@ const coverUpload = multer({
     destination: coverDir,
     filename: (req, file, callback) => {
       const userId = (req as AuthedRequest).userId ?? "user";
-      callback(null, buildUploadFilename(userId, file.mimetype, file.originalname));
+      const extensionByType: Record<string, string> = {
+        "image/jpeg": ".jpg",
+        "image/png": ".png",
+        "image/webp": ".webp"
+      };
+      callback(null, `${userId}-${Date.now()}${extensionByType[file.mimetype] ?? path.extname(file.originalname)}`);
     }
   }),
   fileFilter: (_req, file, callback) => {
     const allowedTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
     if (!allowedTypes.has(file.mimetype)) {
-      callback(new HttpError(400, "????? JPG?PNG ? WebP ???"));
+      callback(new HttpError(400, "封面仅支持 JPG、PNG 或 WebP 图片。"));
       return;
     }
     callback(null, true);
@@ -51,6 +54,11 @@ async function createNotification(userId: string, type: string, title: string, c
 function normalizeImageUrls(coverImage: string, imageUrls?: string[]) {
   const urls = (imageUrls?.length ? imageUrls : [coverImage]).map((url) => url.trim()).filter(Boolean);
   return [...new Set(urls)].slice(0, 9);
+}
+
+function parseTripPeopleLimit(limit: string) {
+  const parsed = Number.parseInt(limit.match(/\d+/)?.[0] ?? "", 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
 
 const tripMateApplySchema = z.object({
@@ -92,7 +100,7 @@ router.post(
   requireAuth,
   coverUpload.single("cover"),
   asyncRoute(async (req, res) => {
-    if (!req.file) throw new HttpError(400, "????????????");
+    if (!req.file) throw new HttpError(400, "请选择要上传的封面图片。");
     const origin = `${req.protocol}://${req.get("host")}`;
     res.json({ coverImage: `${origin}/uploads/covers/${req.file.filename}` });
   })
@@ -104,7 +112,7 @@ router.post(
   coverUpload.array("images", 9),
   asyncRoute(async (req, res) => {
     const files = Array.isArray(req.files) ? req.files : [];
-    if (!files.length) throw new HttpError(400, "????????????");
+    if (!files.length) throw new HttpError(400, "请选择要上传的游记图片。");
     const origin = `${req.protocol}://${req.get("host")}`;
     const images = files.map((file) => `${origin}/uploads/covers/${file.filename}`);
     res.json({ images, coverImage: images[0] });
@@ -119,14 +127,14 @@ router.post(
     const input = tripMateApplySchema.parse(req.body ?? {});
     const post = await prisma.post.findUnique({
       where: { id: req.params.id },
-      include: { author: true, tripMateRequests: { where: { status: acceptedTripMateStatus }, select: { status: true } } }
+      include: { author: true, tripMateRequests: { where: { status: acceptedTripMateStatus }, select: { id: true } } }
     });
-    if (!post) throw new HttpError(404, "????????");
-    if (!post.isRecruiting) throw new HttpError(400, "???????????");
-    if (post.authorId === requesterId) throw new HttpError(400, "????????????");
-    const recruitingStatus = getTripMateStatus(post);
-    if (recruitingStatus.isFull) {
-      throw new HttpError(400, "??????????");
+    if (!post) throw new HttpError(404, "旅行笔记不存在。");
+    if (!post.isRecruiting) throw new HttpError(400, "这篇游记暂未招募旅伴。");
+    if (post.authorId === requesterId) throw new HttpError(400, "不能申请自己的同行招募。");
+    const peopleLimit = parseTripPeopleLimit(post.tripPeopleLimit);
+    if (peopleLimit && post.tripMateRequests.length >= peopleLimit) {
+      throw new HttpError(400, "这篇游记已招募完成。");
     }
 
     const request = await prisma.tripMateRequest.upsert({
@@ -144,7 +152,7 @@ router.post(
       }
     });
 
-    await createNotification(post.authorId, "recommendation", "??????", `?????????${post.title}??`);
+    await createNotification(post.authorId, "recommendation", "新的同行申请", `有人申请加入你的「${post.title}」。`);
     res.status(201).json({ id: request.id, status: request.status });
   })
 );
@@ -154,7 +162,7 @@ router.get(
   optionalAuth,
   asyncRoute(async (req, res) => {
     const existing = await prisma.post.findUnique({ where: { id: req.params.id } });
-    if (!existing) throw new HttpError(404, "????????");
+    if (!existing) throw new HttpError(404, "旅行笔记不存在。");
 
     const post = await prisma.post.update({ where: { id: req.params.id }, data: { viewCount: { increment: 1 } }, include: postInclude });
     res.json(mapPost(post, (req as AuthedRequest).userId));
@@ -200,8 +208,8 @@ router.patch(
     const userId = (req as AuthedRequest).userId;
     const input = updatePostSchema.parse(req.body);
     const existing = await prisma.post.findUnique({ where: { id: req.params.id } });
-    if (!existing) throw new HttpError(404, "????????");
-    if (existing.authorId !== userId) throw new HttpError(403, "????????????");
+    if (!existing) throw new HttpError(404, "旅行笔记不存在。");
+    if (existing.authorId !== userId) throw new HttpError(403, "只能修改自己的旅行笔记。");
     const { imageUrls, ...postInput } = input;
     const nextImageUrls = imageUrls ? normalizeImageUrls(postInput.coverImage ?? existing.coverImage, imageUrls) : null;
 
@@ -235,8 +243,8 @@ router.delete(
   asyncRoute(async (req, res) => {
     const userId = (req as AuthedRequest).userId;
     const existing = await prisma.post.findUnique({ where: { id: req.params.id } });
-    if (!existing) throw new HttpError(404, "????????");
-    if (existing.authorId !== userId) throw new HttpError(403, "????????????");
+    if (!existing) throw new HttpError(404, "旅行笔记不存在。");
+    if (existing.authorId !== userId) throw new HttpError(403, "只能删除自己的旅行笔记。");
     await prisma.post.delete({ where: { id: req.params.id } });
     res.json({ ok: true });
   })
@@ -272,7 +280,7 @@ router.post(
     const userId = (req as AuthedRequest).userId!;
     const input = createCommentSchema.parse(req.body);
     const post = await prisma.post.findUnique({ where: { id: req.params.id } });
-    if (!post) throw new HttpError(404, "????????");
+    if (!post) throw new HttpError(404, "旅行笔记不存在。");
 
     const comment = await prisma.comment.create({
       data: { postId: post.id, userId, content: input.content },
@@ -280,7 +288,7 @@ router.post(
     });
 
     if (post.authorId !== userId) {
-      await createNotification(post.authorId, "comment", "????", "????????????");
+      await createNotification(post.authorId, "comment", "新的评论", "有人评论了你的旅行笔记。");
     }
 
     res.status(201).json({
@@ -302,7 +310,7 @@ router.post(
   asyncRoute(async (req, res) => {
     const userId = (req as AuthedRequest).userId!;
     const post = await prisma.post.findUnique({ where: { id: req.params.id } });
-    if (!post) throw new HttpError(404, "????????");
+    if (!post) throw new HttpError(404, "旅行笔记不存在。");
 
     await prisma.like.upsert({
       where: { postId_userId: { postId: post.id, userId } },
@@ -311,7 +319,7 @@ router.post(
     });
 
     if (post.authorId !== userId) {
-      await createNotification(post.authorId, "like", "????", "????????????");
+      await createNotification(post.authorId, "like", "新的点赞", "有人喜欢了你的旅行笔记。");
     }
 
     const updated = await findPostForResponse(post.id);
@@ -335,7 +343,7 @@ router.post(
   asyncRoute(async (req, res) => {
     const userId = (req as AuthedRequest).userId!;
     const post = await prisma.post.findUnique({ where: { id: req.params.id } });
-    if (!post) throw new HttpError(404, "????????");
+    if (!post) throw new HttpError(404, "旅行笔记不存在。");
 
     await prisma.collection.upsert({
       where: { postId_userId: { postId: post.id, userId } },

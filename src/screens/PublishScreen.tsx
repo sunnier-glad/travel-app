@@ -1,13 +1,10 @@
-import { CalendarDays, CheckCircle2, ChevronDown, Plus, Save, Search, Send, Sparkles, Upload, Users, X } from "lucide-react";
+import { CalendarDays, CheckCircle2, ChevronDown, Image, Plus, Save, Search, Send, Sparkles, Upload, Users, X } from "lucide-react";
 import type { ChangeEvent } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { uploadPostImages } from "../api/posts";
 import { nationalCities, popularCities } from "../cities";
-import { PostImageEditor, canAddMoreImages, moveImage } from "../components/PostImageEditor";
-import { DatePickerModal, formatDateValueLabel, toDateInputValue } from "../components/DatePickerModal";
-import { PostImageLightbox } from "../components/PostImageLightbox";
+import { DatePickerModal, formatDateValueLabel } from "../components/DatePickerModal";
 import { categories } from "../data";
-import { useBackLayer } from "../navigation/useBackLayer";
 import { polishTravelNote } from "../services/ai";
 import type { Destination, Draft } from "../types";
 
@@ -37,10 +34,6 @@ function makeCityId(city: string) {
   return `city-${city}`;
 }
 
-function normalizeImageUrls(urls: string[]) {
-  return urls.map((url) => url.trim()).filter(Boolean).slice(0, 9);
-}
-
 export function PublishScreen({
   draft,
   destinations,
@@ -53,41 +46,26 @@ export function PublishScreen({
   onPublish: (post: PublishPayload) => Promise<void> | void;
 }) {
   const coverInputRef = useRef<HTMLInputElement | null>(null);
-  const imageStatusTimeoutRef = useRef<number | null>(null);
-
   const [title, setTitle] = useState(draft.title);
   const [location, setLocation] = useState(draft.location);
   const [destinationId, setDestinationId] = useState(draft.destinationId || draft.destination || destinations[0]?.id || makeCityId("大理"));
   const [category, setCategory] = useState(draft.category || defaultCategories[0]);
   const [content, setContent] = useState(draft.content);
-  const [imageUrls, setImageUrls] = useState<string[]>(
-    normalizeImageUrls(draft.imageUrls?.length ? draft.imageUrls : draft.coverImage && draft.coverImage !== defaultCoverImage ? [draft.coverImage] : [])
-  );
+  const [imageUrls, setImageUrls] = useState<string[]>(draft.imageUrls?.length ? draft.imageUrls : [draft.coverImage || defaultCoverImage]);
   const [isRecruiting, setIsRecruiting] = useState(Boolean(draft.isRecruiting));
   const [tripStartDate, setTripStartDate] = useState(draft.tripStartDate ?? "");
   const [tripPeopleLimit, setTripPeopleLimit] = useState(draft.tripPeopleLimit ?? "");
   const [tripBudget, setTripBudget] = useState(draft.tripBudget ?? "");
   const [tripPreference, setTripPreference] = useState(draft.tripPreference ?? "");
   const [status, setStatus] = useState("");
-  const [imageStatus, setImageStatus] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
   const [isPolishing, setIsPolishing] = useState(false);
-  const [isUploadingImages, setIsUploadingImages] = useState(false);
+  const [isUploadingCover, setIsUploadingCover] = useState(false);
   const [pickerMode, setPickerMode] = useState<PickerMode>(null);
   const [isTripStartPickerOpen, setIsTripStartPickerOpen] = useState(false);
   const [cityQuery, setCityQuery] = useState("");
   const [customCategory, setCustomCategory] = useState("");
-  const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
-  const [isPreviewOpen, setIsPreviewOpen] = useState(false);
-
-  useBackLayer("publish-preview", isPreviewOpen, () => {
-    setIsPreviewOpen(false);
-    setPreviewImageUrl(null);
-  }, 90);
-  useBackLayer("publish-trip-start-picker", isTripStartPickerOpen, () => setIsTripStartPickerOpen(false), 80);
-  useBackLayer("publish-city-picker", pickerMode === "destination", () => setPickerMode(null), 70);
-  useBackLayer("publish-category-picker", pickerMode === "category", () => setPickerMode(null), 70);
 
   useEffect(() => {
     setTitle(draft.title);
@@ -95,9 +73,7 @@ export function PublishScreen({
     setDestinationId(draft.destinationId || draft.destination || destinations[0]?.id || makeCityId("大理"));
     setCategory(draft.category || defaultCategories[0]);
     setContent(draft.content);
-    setImageUrls(
-      normalizeImageUrls(draft.imageUrls?.length ? draft.imageUrls : draft.coverImage && draft.coverImage !== defaultCoverImage ? [draft.coverImage] : [])
-    );
+    setImageUrls(draft.imageUrls?.length ? draft.imageUrls : [draft.coverImage || defaultCoverImage]);
     setIsRecruiting(Boolean(draft.isRecruiting));
     setTripStartDate(draft.tripStartDate ?? "");
     setTripPeopleLimit(draft.tripPeopleLimit ?? "");
@@ -105,34 +81,13 @@ export function PublishScreen({
     setTripPreference(draft.tripPreference ?? "");
   }, [draft, destinations]);
 
-  useEffect(() => {
-    if (imageStatusTimeoutRef.current !== null) {
-      window.clearTimeout(imageStatusTimeoutRef.current);
-      imageStatusTimeoutRef.current = null;
-    }
-
-    if (!imageStatus.startsWith("图片已上传")) {
-      return;
-    }
-
-    imageStatusTimeoutRef.current = window.setTimeout(() => {
-      setImageStatus("");
-      imageStatusTimeoutRef.current = null;
-    }, 5000);
-
-    return () => {
-      if (imageStatusTimeoutRef.current !== null) {
-        window.clearTimeout(imageStatusTimeoutRef.current);
-        imageStatusTimeoutRef.current = null;
-      }
-    };
-  }, [imageStatus]);
-
   const cityOptions = useMemo(() => {
     const existingDestinationNames = new Set(destinations.map((destination) => destination.name));
     return [
       ...destinations.map((destination) => ({ id: destination.id, name: destination.name })),
-      ...nationalCities.filter((city) => !existingDestinationNames.has(city)).map((city) => ({ id: makeCityId(city), name: city }))
+      ...nationalCities
+        .filter((city) => !existingDestinationNames.has(city))
+        .map((city) => ({ id: makeCityId(city), name: city }))
     ];
   }, [destinations]);
 
@@ -147,12 +102,9 @@ export function PublishScreen({
     return cityOptions.filter((city) => city.name.includes(query));
   }, [cityOptions, cityQuery]);
 
-  const categoryOptions = useMemo(() => (defaultCategories.includes(category) ? defaultCategories : [...defaultCategories, category]), [category]);
-
-  const todayDateValue = toDateInputValue(new Date());
-  const realImageCount = imageUrls.length;
-  const canUploadMore = canAddMoreImages(realImageCount, 9);
-  const imageCountLabel = `${realImageCount}/9`;
+  const categoryOptions = useMemo(() => {
+    return defaultCategories.includes(category) ? defaultCategories : [...defaultCategories, category];
+  }, [category]);
 
   const buildDraft = (): Draft => ({
     id: draft.id,
@@ -162,7 +114,7 @@ export function PublishScreen({
     destination: selectedDestination.name,
     category,
     content,
-    coverImage: imageUrls[0] || "",
+    coverImage: imageUrls[0] || defaultCoverImage,
     imageUrls,
     isRecruiting,
     tripStartDate,
@@ -179,7 +131,7 @@ export function PublishScreen({
     destination: selectedDestination.name,
     category,
     coverImage: imageUrls[0]?.trim() || defaultCoverImage,
-    imageUrls,
+    imageUrls: imageUrls.length ? imageUrls : [defaultCoverImage],
     isRecruiting,
     tripStartDate: isRecruiting ? tripStartDate.trim() : "",
     tripPeopleLimit: isRecruiting ? tripPeopleLimit.trim() : "",
@@ -202,55 +154,44 @@ export function PublishScreen({
 
   const handlePolish = async () => {
     setIsPolishing(true);
-    setStatus("正在使用 AI 润色...");
-    try {
-      const result = await polishTravelNote({ title, location, content });
-      if (result.text) setContent(result.text);
-      setStatus(result.message);
-    } finally {
-      setIsPolishing(false);
-    }
+    setStatus("正在使用 AI 润色。");
+    const result = await polishTravelNote({ title, location, content });
+    if (result.text) setContent(result.text);
+    setStatus(result.message);
+    setIsPolishing(false);
   };
 
-  const handleImageChange = async (event: ChangeEvent<HTMLInputElement>) => {
+  const handleCoverChange = async (event: ChangeEvent<HTMLInputElement>) => {
     const fileList = event.currentTarget.files;
     const files = fileList ? Array.from({ length: fileList.length }, (_, index) => fileList.item(index)).filter((file): file is File => Boolean(file)) : [];
-    const uploadFiles = files.slice(0, Math.max(0, 9 - realImageCount));
+    const uploadFiles = files.slice(0, Math.max(0, 9 - imageUrls.length));
     event.target.value = "";
-    if (!uploadFiles.length || isUploadingImages) return;
+    if (!uploadFiles.length || isUploadingCover) return;
 
-    setIsUploadingImages(true);
-    setImageStatus("图片上传中...");
+    setIsUploadingCover(true);
+    setStatus("正在上传图片。");
     try {
       const result = await uploadPostImages(uploadFiles);
-      setImageUrls((current) => {
-        const next = normalizeImageUrls([...current, ...result.images]);
-        setImageStatus(`图片已上传，当前 ${next.length}/9 张。`);
-        return next;
-      });
+      setImageUrls((current) => [...current.filter((url) => url !== defaultCoverImage), ...result.images].slice(0, 9));
+      setStatus("图片已上传。");
     } catch (error) {
-      setImageStatus(error instanceof Error ? error.message : "图片上传失败。");
+      setStatus(error instanceof Error ? error.message : "图片上传失败。");
     } finally {
-      setIsUploadingImages(false);
+      setIsUploadingCover(false);
     }
   };
 
   const removeImage = (url: string) => {
-    setImageUrls((current) => normalizeImageUrls(current.filter((item) => item !== url)));
+    setImageUrls((current) => {
+      const next = current.filter((item) => item !== url);
+      return next.length ? next : [defaultCoverImage];
+    });
   };
 
   const handlePublish = async () => {
     const payload = buildPayload();
     if (!payload.title || !payload.content) {
       setStatus("请填写标题和正文后再发布。");
-      return;
-    }
-    if (payload.isRecruiting && payload.tripStartDate && payload.tripStartDate < todayDateValue) {
-      setStatus(`出发时间不能早于今天 ${todayDateValue}。`);
-      return;
-    }
-    if (realImageCount < 3) {
-      setStatus("请至少上传 3 张图片后再发布。");
       return;
     }
 
@@ -261,8 +202,7 @@ export function PublishScreen({
       setTitle("");
       setLocation("");
       setContent("");
-      setImageUrls([]);
-      setImageStatus("");
+      setImageUrls([defaultCoverImage]);
       setIsRecruiting(false);
       setTripStartDate("");
       setTripPeopleLimit("");
@@ -356,40 +296,50 @@ export function PublishScreen({
         <div className="rounded-[28px] bg-white p-5 shadow-sm ring-1 ring-slate-200">
           <div className="mb-3 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <Upload className="h-5 w-5 text-slate-500" />
-              <h2 className="text-base font-bold text-slate-950">图片</h2>
-              <span className="rounded-full bg-slate-100 px-2 py-1 text-[11px] font-bold text-slate-500">{imageCountLabel}</span>
+              <Image className="h-5 w-5 text-slate-500" />
+              <h2 className="text-base font-bold text-slate-950">封面</h2>
             </div>
-            {canUploadMore ? (
+            <button
+              type="button"
+              onClick={() => coverInputRef.current?.click()}
+              disabled={isUploadingCover || imageUrls.length >= 9}
+              className="flex items-center gap-1 rounded-full bg-slate-100 px-3 py-2 text-xs font-bold text-slate-700 active:scale-95 disabled:opacity-60"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              相册上传
+            </button>
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            {imageUrls.map((url, index) => (
+              <div key={`${url}-${index}`} className="relative aspect-square overflow-hidden rounded-2xl bg-slate-100">
+                <img src={url || defaultCoverImage} alt={`游记图片 ${index + 1}`} className="h-full w-full object-cover" />
+                {index === 0 ? (
+                  <span className="absolute left-2 top-2 rounded-full bg-slate-950/75 px-2 py-1 text-[10px] font-bold text-white">封面</span>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => removeImage(url)}
+                  aria-label="删除图片"
+                  className="absolute right-2 top-2 grid h-7 w-7 place-items-center rounded-full bg-white/90 text-slate-700 shadow-sm active:scale-95"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))}
+            {imageUrls.length < 9 ? (
               <button
                 type="button"
                 onClick={() => coverInputRef.current?.click()}
-                disabled={isUploadingImages}
-                className="flex items-center gap-1 rounded-full bg-slate-100 px-3 py-2 text-xs font-bold text-slate-700 active:scale-95 disabled:opacity-60"
+                disabled={isUploadingCover}
+                className="grid aspect-square place-items-center rounded-2xl border border-dashed border-slate-300 bg-slate-50 text-center text-xs font-bold text-slate-500 active:scale-[0.99] disabled:opacity-60"
               >
-                <Upload className="h-3.5 w-3.5" />
-                相册上传
+                {isUploadingCover ? "上传中..." : "添加图片"}
               </button>
             ) : null}
           </div>
-
-          <PostImageEditor
-            images={imageUrls}
-            placeholderImage={defaultCoverImage}
-            isUploading={isUploadingImages}
-            onAddClick={() => coverInputRef.current?.click()}
-            onRemove={removeImage}
-            onReorder={(fromIndex, toIndex) => setImageUrls((current) => moveImage(current, fromIndex, toIndex))}
-            onPreview={(url) => {
-              setPreviewImageUrl(url);
-              setIsPreviewOpen(true);
-            }}
-          />
-
-          <input ref={coverInputRef} type="file" accept="image/jpeg,image/png,image/webp" multiple className="hidden" onChange={handleImageChange} />
+          <p className="mt-3 text-xs font-semibold text-slate-400">最多 9 张，第一张作为封面。</p>
+          <input ref={coverInputRef} type="file" accept="image/jpeg,image/png,image/webp" multiple className="hidden" onChange={handleCoverChange} />
         </div>
-
-        {imageStatus ? <div className="rounded-2xl bg-slate-900 px-4 py-3 text-sm font-semibold leading-relaxed text-white">{imageStatus}</div> : null}
 
         <div className="rounded-[28px] bg-white p-5 shadow-sm ring-1 ring-slate-200">
           <div className="flex items-center justify-between gap-3">
@@ -426,7 +376,6 @@ export function PublishScreen({
                   <span className="text-slate-400">选择</span>
                 </button>
               </div>
-
               <div className="grid grid-cols-2 gap-3">
                 <label className="block">
                   <span className="mb-2 block text-xs font-bold text-slate-400">预计人数</span>
@@ -442,12 +391,11 @@ export function PublishScreen({
                   <input
                     value={tripBudget}
                     onChange={(event) => setTripBudget(event.target.value)}
-                    placeholder="例如：2000元"
+                    placeholder="例如：2000内"
                     className="h-11 w-full rounded-2xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-900 outline-none focus:border-slate-400"
                   />
                 </label>
               </div>
-
               <label className="block">
                 <span className="mb-2 block text-xs font-bold text-slate-400">同行偏好</span>
                 <textarea
@@ -485,11 +433,21 @@ export function PublishScreen({
         {status ? <div className="rounded-2xl bg-slate-900 px-4 py-3 text-sm font-semibold leading-relaxed text-white">{status}</div> : null}
 
         <div className="grid grid-cols-2 gap-3">
-          <button type="button" onClick={() => void handleSaveDraft()} disabled={isSaving} className="ios-button flex items-center justify-center gap-2 bg-white text-slate-900 ring-1 ring-slate-200 disabled:opacity-60">
+          <button
+            type="button"
+            onClick={handleSaveDraft}
+            disabled={isSaving}
+            className="ios-button flex items-center justify-center gap-2 bg-white text-slate-900 ring-1 ring-slate-200 disabled:opacity-60"
+          >
             <Save className="h-4 w-4" />
             存草稿
           </button>
-          <button type="button" onClick={() => void handlePublish()} disabled={isPublishing} className="ios-button flex items-center justify-center gap-2 bg-slate-950 text-white disabled:bg-slate-300">
+          <button
+            type="button"
+            onClick={handlePublish}
+            disabled={isPublishing}
+            className="ios-button flex items-center justify-center gap-2 bg-slate-950 text-white disabled:bg-slate-300"
+          >
             <Send className="h-4 w-4" />
             发布
           </button>
@@ -515,22 +473,25 @@ export function PublishScreen({
                   className="min-w-0 flex-1 bg-transparent text-sm font-semibold text-slate-900 outline-none placeholder:text-slate-400"
                 />
               </label>
-
               {!cityQuery ? (
                 <div className="mt-3 flex flex-wrap gap-2">
                   {popularCities.map((city) => (
-                    <button key={city} type="button" onClick={() => selectDestination(makeCityId(city))} className="rounded-full bg-slate-100 px-3 py-2 text-xs font-bold text-slate-700 active:scale-95">
+                    <button
+                      key={city}
+                      type="button"
+                      onClick={() => selectDestination(cityOptions.find((item) => item.name === city)?.id ?? makeCityId(city))}
+                      className="rounded-full bg-slate-100 px-3 py-2 text-xs font-bold text-slate-700 active:scale-95"
+                    >
                       {city}
                     </button>
                   ))}
                 </div>
               ) : null}
             </div>
-
             <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
               <div className="overflow-hidden rounded-[24px] border border-slate-100">
                 {filteredCities.map((city) => {
-                  const selected = city.id === destinationId || city.name === destinationId;
+                  const selected = city.id === destinationId || city.name === selectedDestination.name;
                   return (
                     <button
                       key={city.id}
@@ -594,28 +555,14 @@ export function PublishScreen({
           </section>
         </div>
       ) : null}
-
       {isTripStartPickerOpen ? (
         <DatePickerModal
           value={tripStartDate}
           title="选择出发日期"
-          minValue={todayDateValue}
           onCancel={() => setIsTripStartPickerOpen(false)}
           onConfirm={(value) => {
             setTripStartDate(value);
             setIsTripStartPickerOpen(false);
-          }}
-        />
-      ) : null}
-
-      {isPreviewOpen && previewImageUrl ? (
-        <PostImageLightbox
-          images={[previewImageUrl]}
-          activeIndex={0}
-          onIndexChange={() => undefined}
-          onClose={() => {
-            setIsPreviewOpen(false);
-            setPreviewImageUrl(null);
           }}
         />
       ) : null}

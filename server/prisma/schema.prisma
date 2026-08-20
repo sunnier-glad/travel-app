@@ -1,4 +1,4 @@
-generator client {
+﻿generator client {
   provider = "prisma-client-js"
 }
 
@@ -36,9 +36,6 @@ model User {
   checkins               Checkin[]
   tripMateRequestsSent    TripMateRequest[] @relation("TripMateRequestRequester")
   tripMateRequestsReceived TripMateRequest[] @relation("TripMateRequestAuthor")
-  emailVerificationCodes EmailVerificationCode[]
-  aiGameState            AiGameState?
-  aiGameRounds           AiGameRound[]
 }
 
 model Post {
@@ -127,7 +124,7 @@ model Draft {
   content     String   @db.Text
   location    String   @default("")
   destination String   @default("")
-  category    String   @default("城市漫步")
+  category    String   @default("鍩庡競婕")
   coverImage  String   @default("") @db.VarChar(1000)
   isRecruiting    Boolean  @default(false)
   tripStartDate   String   @default("")
@@ -155,9 +152,12 @@ model TravelPlan {
   summary     String   @db.Text
   itinerary   String   @db.Text
   references  String   @db.Text
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  routeMode     String   @default("mixed")
+  routeStops    String   @default("[]") @db.Text
+  routeSegments String   @default("[]") @db.Text
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([destination])
@@ -251,64 +251,24 @@ model TripMateRequest {
 }
 
 model Checkin {
-  id          String   @id @default(cuid())
-  userId      String
-  title       String
-  location    String
-  destination String   @default("")
-  placeName   String   @default("")
-  placeAddress String  @default("") @db.VarChar(500)
-  longitude   Float?
-  latitude    Float?
-  amapPoiId   String   @default("") @db.VarChar(120)
-  stage       String   @default("景点")
-  note        String   @default("") @db.Text
-  coverImage  String   @default("") @db.VarChar(1000)
-  visitedAt   DateTime
-  createdAt   DateTime @default(now())
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id           String   @id @default(cuid())
+  userId       String
+  title        String
+  location     String
+  destination  String   @default("")
+  placeName    String   @default("")
+  placeAddress String   @default("") @db.VarChar(500)
+  longitude    Float?
+  latitude     Float?
+  amapPoiId    String   @default("") @db.VarChar(120)
+  stage        String   @default("鏅偣")
+  note         String   @default("") @db.Text
+  coverImage   String   @default("") @db.VarChar(1000)
+  visitedAt    DateTime
+  createdAt    DateTime @default(now())
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([visitedAt])
 }
 
-model EmailVerificationCode {
-  id        String   @id @default(cuid())
-  userId    String?
-  email     String
-  code      String   @db.VarChar(6)
-  purpose   String   @default("register") @db.VarChar(40)
-  expiresAt DateTime
-  usedAt    DateTime?
-  createdAt DateTime @default(now())
-  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
-
-  @@index([email, purpose, createdAt])
-  @@index([expiresAt])
-}
-
-model AiGameState {
-  userId          String   @id
-  aiPlanCredits   Int      @default(0)
-  dailyGameLimit  Int      @default(5)
-  dailyGamePlayed Int      @default(0)
-  dailyGameWon    Int      @default(0)
-  dailyResetDate  String   @default("") @db.VarChar(20)
-  updatedAt       DateTime @updatedAt
-  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-}
-
-model AiGameRound {
-  id            String    @id @default(cuid())
-  userId        String
-  status        String    @default("started") @db.VarChar(20)
-  startedAt     DateTime  @default(now())
-  finishedAt    DateTime?
-  won           Boolean?
-  durationMs    Int?
-  rewardCredits Int       @default(0)
-  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId, startedAt])
-  @@index([status])
-}

@@ -11,11 +11,6 @@ function mapCheckin(checkin: {
   title: string;
   location: string;
   destination: string;
-  placeName: string;
-  placeAddress: string;
-  longitude: number | null;
-  latitude: number | null;
-  amapPoiId: string;
   stage: string;
   note: string;
   coverImage: string;
@@ -27,24 +22,12 @@ function mapCheckin(checkin: {
     title: checkin.title,
     location: checkin.location,
     destination: checkin.destination,
-    placeName: checkin.placeName,
-    placeAddress: checkin.placeAddress,
-    longitude: checkin.longitude,
-    latitude: checkin.latitude,
-    amapPoiId: checkin.amapPoiId,
     stage: checkin.stage,
     note: checkin.note,
     coverImage: checkin.coverImage,
     visitedAt: checkin.visitedAt.toISOString(),
     createdAt: checkin.createdAt.toISOString()
   };
-}
-
-function parseCoordinate(value: unknown) {
-  if (value === undefined || value === null || value === "") return null;
-  const parsed = typeof value === "number" ? value : Number(value);
-  if (!Number.isFinite(parsed)) return null;
-  return parsed;
 }
 
 // GET /api/checkins — 获取当前用户所有打卡
@@ -67,15 +50,10 @@ router.post(
   requireAuth,
   asyncRoute(async (req, res) => {
     const userId = (req as AuthedRequest).userId!;
-    const { title, location, destination, placeName, placeAddress, longitude, latitude, amapPoiId, stage, note, coverImage, visitedAt } = req.body as {
+    const { title, location, destination, stage, note, coverImage, visitedAt } = req.body as {
       title?: string;
       location?: string;
       destination?: string;
-      placeName?: string;
-      placeAddress?: string;
-      longitude?: number | string | null;
-      latitude?: number | string | null;
-      amapPoiId?: string;
       stage?: string;
       note?: string;
       coverImage?: string;
@@ -95,11 +73,6 @@ router.post(
         title: title.trim(),
         location: location.trim(),
         destination: destination?.trim() ?? "",
-        placeName: placeName?.trim() ?? "",
-        placeAddress: placeAddress?.trim() ?? "",
-        longitude: parseCoordinate(longitude),
-        latitude: parseCoordinate(latitude),
-        amapPoiId: amapPoiId?.trim() ?? "",
         stage: stage?.trim() || "景点",
         note: note?.trim() ?? "",
         coverImage: coverImage?.trim() ?? "",
@@ -121,15 +94,10 @@ router.patch(
     if (!existing) throw new HttpError(404, "打卡记录不存在。");
     if (existing.userId !== userId) throw new HttpError(403, "只能修改自己的打卡记录。");
 
-    const { title, location, destination, placeName, placeAddress, longitude, latitude, amapPoiId, stage, note, coverImage, visitedAt } = req.body as {
+    const { title, location, destination, stage, note, coverImage, visitedAt } = req.body as {
       title?: string;
       location?: string;
       destination?: string;
-      placeName?: string;
-      placeAddress?: string;
-      longitude?: number | string | null;
-      latitude?: number | string | null;
-      amapPoiId?: string;
       stage?: string;
       note?: string;
       coverImage?: string;
@@ -142,11 +110,6 @@ router.patch(
         ...(title !== undefined ? { title: title.trim() } : {}),
         ...(location !== undefined ? { location: location.trim() } : {}),
         ...(destination !== undefined ? { destination: destination.trim() } : {}),
-        ...(placeName !== undefined ? { placeName: placeName.trim() } : {}),
-        ...(placeAddress !== undefined ? { placeAddress: placeAddress.trim() } : {}),
-        ...(longitude !== undefined ? { longitude: parseCoordinate(longitude) } : {}),
-        ...(latitude !== undefined ? { latitude: parseCoordinate(latitude) } : {}),
-        ...(amapPoiId !== undefined ? { amapPoiId: amapPoiId.trim() } : {}),
         ...(stage !== undefined ? { stage: stage.trim() || "景点" } : {}),
         ...(note !== undefined ? { note: note.trim() } : {}),
         ...(coverImage !== undefined ? { coverImage: coverImage.trim() } : {}),

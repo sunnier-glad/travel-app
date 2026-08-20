@@ -2,7 +2,6 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 const weekDays = ["一", "二", "三", "四", "五", "六", "日"];
-const weekLabels = ["日", "一", "二", "三", "四", "五", "六"];
 
 function padDatePart(value: number) {
   return String(value).padStart(2, "0");
@@ -29,11 +28,6 @@ export function formatDateValueLabel(value: string, fallback = "选择日期") {
   return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`;
 }
 
-export function isSelectableDate(value: string, minValue?: string) {
-  if (!value || !minValue) return true;
-  return value >= minValue;
-}
-
 function getCalendarDays(monthDate: Date) {
   const year = monthDate.getFullYear();
   const month = monthDate.getMonth();
@@ -53,29 +47,25 @@ function getCalendarDays(monthDate: Date) {
 export function DatePickerModal({
   value,
   title = "选择日期",
-  minValue,
   onCancel,
   onConfirm
 }: {
   value: string;
   title?: string;
-  minValue?: string;
   onCancel: () => void;
   onConfirm: (value: string) => void;
 }) {
-  const initialDate = value ? parseDateInputValue(value) : minValue ? parseDateInputValue(minValue) : new Date();
   const [selectedValue, setSelectedValue] = useState(value);
-  const [calendarMonth, setCalendarMonth] = useState(() => new Date(initialDate.getFullYear(), initialDate.getMonth(), 1));
+  const [calendarMonth, setCalendarMonth] = useState(() => parseDateInputValue(value));
   const lastDateTapRef = useRef<{ value: string; time: number } | null>(null);
-  const selectedDate = selectedValue ? parseDateInputValue(selectedValue) : initialDate;
+  const selectedDate = selectedValue ? parseDateInputValue(selectedValue) : new Date();
   const calendarDays = useMemo(() => getCalendarDays(calendarMonth), [calendarMonth]);
 
   useEffect(() => {
-    const nextDate = value ? parseDateInputValue(value) : minValue ? parseDateInputValue(minValue) : new Date();
     setSelectedValue(value);
-    setCalendarMonth(new Date(nextDate.getFullYear(), nextDate.getMonth(), 1));
+    setCalendarMonth(parseDateInputValue(value));
     lastDateTapRef.current = null;
-  }, [value, minValue]);
+  }, [value]);
 
   const changeCalendarMonth = (offset: number) => {
     setCalendarMonth((current) => new Date(current.getFullYear(), current.getMonth() + offset, 1));
@@ -83,8 +73,6 @@ export function DatePickerModal({
 
   const selectDate = (date: Date) => {
     const nextValue = toDateInputValue(date);
-    if (!isSelectableDate(nextValue, minValue)) return;
-
     const now = Date.now();
     const lastTap = lastDateTapRef.current;
     setSelectedValue(nextValue);
@@ -97,8 +85,6 @@ export function DatePickerModal({
     lastDateTapRef.current = { value: nextValue, time: now };
   };
 
-  const canConfirm = selectedValue ? isSelectableDate(selectedValue, minValue) : true;
-
   return (
     <div className="fixed inset-0 z-[80] grid place-items-center bg-slate-950/45 px-5 backdrop-blur-sm">
       <section className="w-full max-w-[360px] overflow-hidden rounded-[30px] bg-white shadow-2xl ring-1 ring-slate-200">
@@ -106,7 +92,7 @@ export function DatePickerModal({
           <p className="text-sm font-semibold opacity-85">{selectedDate.getFullYear()}年</p>
           <p className="mt-1 text-4xl font-light">
             {selectedDate.getMonth() + 1}月{selectedDate.getDate()}日
-            <span className="ml-2 text-2xl">周{weekLabels[selectedDate.getDay()]}</span>
+            <span className="ml-2 text-2xl">周{"日一二三四五六"[selectedDate.getDay()]}</span>
           </p>
           <p className="mt-2 text-xs font-semibold opacity-75">{title}</p>
         </div>
@@ -146,18 +132,9 @@ export function DatePickerModal({
                   key={item.key}
                   type="button"
                   onClick={() => selectDate(item.date)}
-                  onDoubleClick={() => {
-                    if (isSelectableDate(item.key, minValue)) {
-                      onConfirm(item.key);
-                    }
-                  }}
-                  disabled={!isSelectableDate(item.key, minValue)}
+                  onDoubleClick={() => onConfirm(item.key)}
                   className={`mx-auto grid h-10 w-10 place-items-center rounded-full text-sm font-bold ${
-                    item.key === selectedValue
-                      ? "bg-emerald-700 text-white"
-                      : isSelectableDate(item.key, minValue)
-                        ? "text-slate-700 active:bg-slate-100"
-                        : "text-slate-300"
+                    item.key === selectedValue ? "bg-emerald-700 text-white" : "text-slate-700 active:bg-slate-100"
                   }`}
                 >
                   {item.date.getDate()}
@@ -175,12 +152,7 @@ export function DatePickerModal({
             <button type="button" onClick={onCancel} className="h-11 rounded-full text-sm font-bold text-slate-600 active:bg-slate-100">
               取消
             </button>
-            <button
-              type="button"
-              onClick={() => onConfirm(selectedValue)}
-              disabled={!canConfirm}
-              className="h-11 rounded-full text-sm font-bold text-emerald-700 active:bg-emerald-50 disabled:text-slate-300"
-            >
+            <button type="button" onClick={() => onConfirm(selectedValue)} className="h-11 rounded-full text-sm font-bold text-emerald-700 active:bg-emerald-50">
               设置
             </button>
           </div>

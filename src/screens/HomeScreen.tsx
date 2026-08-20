@@ -5,7 +5,6 @@ import { IconButton } from "../components/IconButton";
 import { PostCard } from "../components/PostCard";
 import { SegmentedControl } from "../components/SegmentedControl";
 import { categories } from "../data";
-import { useBackLayer } from "../navigation/useBackLayer";
 import type { Destination, TravelPost } from "../types";
 
 interface HomeScreenProps {
@@ -42,8 +41,6 @@ export function HomeScreen({
   const [searchResults, setSearchResults] = useState<TravelPost[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const destination = destinations.find((item) => item.id === activeDestinationId || item.name === activeDestinationId);
-
-  useBackLayer("home-search", searchOpen, () => setSearchOpen(false), 70);
 
   const runSearch = async () => {
     const query = searchQuery.trim();

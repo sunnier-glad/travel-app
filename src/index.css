@@ -88,10 +88,3 @@ img {
   font-weight: 800;
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.18);
 }
-
-.footprint-amap .amap-marker-label {
-  border: 0 !important;
-  background: transparent !important;
-  box-shadow: none !important;
-  padding: 0 !important;
-}

@@ -1,7 +1,6 @@
 import { BellRing, CalendarDays, CheckCheck, MessageCircle, Users, X } from "lucide-react";
 import { useState } from "react";
 import { EmptyState } from "../components/EmptyState";
-import { useBackLayer } from "../navigation/useBackLayer";
 import type { AppNotification, ConversationSummary } from "../types";
 import { fallbackAvatarImage, getDisplayAvatar } from "../utils/mediaUrl";
 import { getMessageBadgeCount } from "../utils/unreadCount";
@@ -29,8 +28,6 @@ export function MessagesScreen({
 }) {
   const [selectedNotification, setSelectedNotification] = useState<AppNotification | null>(null);
   const unreadCount = getMessageBadgeCount(notifications, conversations);
-
-  useBackLayer("messages-notification-detail", Boolean(selectedNotification), () => setSelectedNotification(null), 70);
 
   const openNotification = (notification: AppNotification) => {
     setSelectedNotification(notification);

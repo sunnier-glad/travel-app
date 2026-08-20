@@ -111,6 +111,37 @@ export interface TravelPlanDay {
   items: string[];
 }
 
+export type TravelPlanRouteMode = "driving" | "walking" | "transit" | "mixed";
+
+export type TravelPlanRouteStopType = "start" | "transport" | "spot" | "food" | "stay" | "other";
+
+export type TravelPlanRouteResolutionStatus = "pending" | "resolved" | "failed";
+
+export interface TravelPlanRouteStop {
+  id: string;
+  dayIndex: number;
+  order: number;
+  name: string;
+  type: TravelPlanRouteStopType;
+  description: string;
+  amapPoiId: string;
+  longitude: number | null;
+  latitude: number | null;
+  resolvedAddress: string;
+  resolutionStatus: TravelPlanRouteResolutionStatus;
+}
+
+export interface TravelPlanRouteSegment {
+  id: string;
+  fromStopId: string;
+  toStopId: string;
+  mode: TravelPlanRouteMode;
+  status: "line" | "planned" | "failed";
+  polyline: string[];
+  distanceText: string;
+  durationText: string;
+}
+
 export interface TravelPlan {
   id: string;
   title: string;
@@ -125,8 +156,29 @@ export interface TravelPlan {
   summary: string;
   itinerary: TravelPlanDay[];
   references: TravelPlanReference[];
+  routeMode: TravelPlanRouteMode;
+  routeStops: TravelPlanRouteStop[];
+  routeSegments: TravelPlanRouteSegment[];
   createdAt: string;
   updatedAt: string;
+}
+
+export interface EditableTravelPlan {
+  title: string;
+  destination: string;
+  fromCity: string;
+  budget: string;
+  days: number;
+  people: string;
+  transport: string;
+  stay: string;
+  preferences: string[];
+  summary: string;
+  itinerary: TravelPlanDay[];
+  references: TravelPlanReference[];
+  routeMode: TravelPlanRouteMode;
+  routeStops: TravelPlanRouteStop[];
+  routeSegments: TravelPlanRouteSegment[];
 }
 
 export interface Draft {
@@ -219,11 +271,6 @@ export interface Checkin {
   title: string;
   location: string;
   destination: string;
-  placeName: string;
-  placeAddress: string;
-  longitude: number | null;
-  latitude: number | null;
-  amapPoiId: string;
   stage: string;
   note: string;
   coverImage: string;
@@ -235,11 +282,6 @@ export interface CheckinInput {
   title: string;
   location: string;
   destination: string;
-  placeName?: string;
-  placeAddress?: string;
-  longitude?: number | null;
-  latitude?: number | null;
-  amapPoiId?: string;
   stage: string;
   note: string;
   coverImage: string;

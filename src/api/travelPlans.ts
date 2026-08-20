@@ -14,6 +14,9 @@ export interface SaveTravelPlanInput {
   summary: string;
   itinerary: TravelPlan["itinerary"];
   references: TravelPlan["references"];
+  routeMode: TravelPlan["routeMode"];
+  routeStops: TravelPlan["routeStops"];
+  routeSegments: TravelPlan["routeSegments"];
 }
 
 export function getTravelPlans() {
@@ -23,6 +26,13 @@ export function getTravelPlans() {
 export function saveTravelPlan(input: SaveTravelPlanInput) {
   return apiRequest<TravelPlan>("/api/travel-plans", {
     method: "POST",
+    body: JSON.stringify(input)
+  });
+}
+
+export function updateTravelPlan(id: string, input: SaveTravelPlanInput) {
+  return apiRequest<TravelPlan>("/api/travel-plans/" + id, {
+    method: "PATCH",
     body: JSON.stringify(input)
   });
 }

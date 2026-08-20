@@ -6,6 +6,6 @@ function parseVersionCode(value: string | undefined) {
 }
 
 export const currentAppVersion = {
-  code: parseVersionCode(env?.VITE_APP_VERSION_CODE ?? "68"),
-  name: env?.VITE_APP_VERSION_NAME ?? "1.5.51"
+  code: parseVersionCode(env?.VITE_APP_VERSION_CODE ?? "41"),
+  name: env?.VITE_APP_VERSION_NAME ?? "1.5.24"
 };

@@ -1,5 +1,5 @@
 import { apiRequest } from "./client";
-import type { TravelPlanDay, TravelPlanReference } from "../types";
+import type { TravelPlanDay, TravelPlanReference, TravelPlanRouteMode, TravelPlanRouteSegment, TravelPlanRouteStop } from "../types";
 
 export interface PolishTravelNoteInput {
   title: string;
@@ -37,9 +37,11 @@ export interface GenerateTripPlanResult {
   summary: string;
   days: TravelPlanDay[];
   references: TravelPlanReference[];
+  routeMode: TravelPlanRouteMode;
+  routeStops: TravelPlanRouteStop[];
+  routeSegments: TravelPlanRouteSegment[];
   message: string;
   usedAi: boolean;
-  aiGameStatus?: AiGameStatus;
 }
 
 export function generateTripPlan(input: GenerateTripPlanInput) {
@@ -62,53 +64,13 @@ export interface AdjustTripPlanInput extends GenerateTripPlanInput {
     summary: string;
     days: TravelPlanDay[];
     references: TravelPlanReference[];
+    routeMode: TravelPlanRouteMode;
+    routeStops: TravelPlanRouteStop[];
   };
 }
 
 export function adjustTripPlan(input: AdjustTripPlanInput) {
   return apiRequest<GenerateTripPlanResult>("/api/ai/trip-plan/adjust", {
-    method: "POST",
-    body: JSON.stringify(input)
-  });
-}
-
-export interface AiGameStatus {
-  aiPlanCredits: number;
-  dailyGameLimit: number;
-  dailyGamePlayed: number;
-  dailyGameWon: number;
-  dailyGameRemaining: number;
-  dailyGameUnlimited: boolean;
-  dailyResetDate: string;
-  nextResetAt: string;
-}
-
-export interface AiGameRound {
-  id: string;
-  startedAt: string;
-  timeLimitSeconds: number;
-}
-
-export interface StartAiGameResult {
-  round: AiGameRound;
-  status: AiGameStatus;
-}
-
-export interface FinishAiGameResult {
-  rewardCredits: number;
-  status: AiGameStatus;
-}
-
-export function getAiGameStatus() {
-  return apiRequest<AiGameStatus>("/api/ai/game-status");
-}
-
-export function startAiGame() {
-  return apiRequest<StartAiGameResult>("/api/ai/game/start", { method: "POST" });
-}
-
-export function finishAiGame(input: { roundId: string; won: boolean; durationMs: number }) {
-  return apiRequest<FinishAiGameResult>("/api/ai/game/finish", {
     method: "POST",
     body: JSON.stringify(input)
   });

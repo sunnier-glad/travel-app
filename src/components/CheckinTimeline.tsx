@@ -3,19 +3,10 @@ import type { ChangeEvent } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { uploadPostImages } from "../api/posts";
 import { nationalCities, popularCities } from "../cities";
-import { searchAmapPois, type AmapPoi } from "../services/amapLoader";
 import { buildFootprintPoints } from "../services/footprintMap";
 import { DatePickerModal, formatDateValueLabel, toDateInputValue } from "./DatePickerModal";
 import { FootprintMapModal } from "./FootprintMapModal";
-import { useBackLayer } from "../navigation/useBackLayer";
-import {
-  buildInitialExpandedMonths,
-  CHECKIN_EXPANDED_MONTHS_STORAGE_KEY,
-  parseStoredExpandedMonths,
-  serializeExpandedMonths,
-  toggleExpandedMonth
-} from "./checkinExpansionState";
-import type { Checkin, CheckinInput } from "../types";
+import type { Checkin } from "../types";
 
 const fallbackCoverImage =
   "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=600&q=80";
@@ -42,11 +33,6 @@ function createEmptyForm(): FormState {
     title: "",
     location: "",
     destination: "",
-    placeName: "",
-    placeAddress: "",
-    longitude: null,
-    latitude: null,
-    amapPoiId: "",
     stage: "景点",
     note: "",
     coverImage: "",
@@ -56,8 +42,27 @@ function createEmptyForm(): FormState {
 
 interface CheckinTimelineProps {
   checkins: Checkin[];
-  onAdd: (input: CheckinInput) => Promise<void>;
-  onUpdate: (id: string, input: CheckinInput) => Promise<void>;
+  onAdd: (input: {
+    title: string;
+    location: string;
+    destination: string;
+    stage: string;
+    note: string;
+    coverImage: string;
+    visitedAt: string;
+  }) => Promise<void>;
+  onUpdate: (
+    id: string,
+    input: {
+      title: string;
+      location: string;
+      destination: string;
+      stage: string;
+      note: string;
+      coverImage: string;
+      visitedAt: string;
+    }
+  ) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
 }
 
@@ -65,23 +70,17 @@ interface FormState {
   title: string;
   location: string;
   destination: string;
-  placeName: string;
-  placeAddress: string;
-  longitude: number | null;
-  latitude: number | null;
-  amapPoiId: string;
   stage: string;
   note: string;
   coverImage: string;
   visitedAt: string;
 }
 
-type CityPickerMode = "destination" | null;
+type CityPickerMode = "location" | "destination" | null;
 
 export function CheckinTimeline({ checkins, onAdd, onUpdate, onDelete }: CheckinTimelineProps) {
   const coverInputRef = useRef<HTMLInputElement | null>(null);
-  const hasLoadedMonthPreference = useRef(false);
-  const hasManualMonthPreference = useRef(false);
+  const hasInitializedMonths = useRef(false);
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<FormState>(() => createEmptyForm());
@@ -93,11 +92,6 @@ export function CheckinTimeline({ checkins, onAdd, onUpdate, onDelete }: Checkin
   const [isVisitedAtPickerOpen, setIsVisitedAtPickerOpen] = useState(false);
   const [cityPickerMode, setCityPickerMode] = useState<CityPickerMode>(null);
   const [cityQuery, setCityQuery] = useState("");
-  const [isPoiPickerOpen, setIsPoiPickerOpen] = useState(false);
-  const [poiQuery, setPoiQuery] = useState("");
-  const [poiResults, setPoiResults] = useState<AmapPoi[]>([]);
-  const [poiStatus, setPoiStatus] = useState("");
-  const [isSearchingPoi, setIsSearchingPoi] = useState(false);
   const [isMapOpen, setIsMapOpen] = useState(false);
 
   const grouped = useMemo(() => {
@@ -130,20 +124,13 @@ export function CheckinTimeline({ checkins, onAdd, onUpdate, onDelete }: Checkin
   }, [cityOptions, cityQuery]);
 
   useEffect(() => {
-    const monthKeys = grouped.map(([key]) => key);
-
-    if (!hasLoadedMonthPreference.current) {
-      const storedMonthKeys = parseStoredExpandedMonths(window.localStorage.getItem(CHECKIN_EXPANDED_MONTHS_STORAGE_KEY));
-      if (storedMonthKeys) {
-        hasManualMonthPreference.current = true;
-      }
-      setExpandedMonths(buildInitialExpandedMonths(monthKeys, storedMonthKeys));
-      hasLoadedMonthPreference.current = true;
+    if (grouped.length === 0) {
+      hasInitializedMonths.current = false;
       return;
     }
-
-    if (hasManualMonthPreference.current) {
-      setExpandedMonths((current) => new Set([...current].filter((key) => monthKeys.includes(key))));
+    if (!hasInitializedMonths.current) {
+      setExpandedMonths(new Set(grouped.slice(0, 2).map(([key]) => key)));
+      hasInitializedMonths.current = true;
     }
   }, [grouped]);
 
@@ -160,11 +147,6 @@ export function CheckinTimeline({ checkins, onAdd, onUpdate, onDelete }: Checkin
       title: checkin.title,
       location: checkin.location,
       destination: checkin.destination,
-      placeName: checkin.placeName || "",
-      placeAddress: checkin.placeAddress || "",
-      longitude: checkin.longitude,
-      latitude: checkin.latitude,
-      amapPoiId: checkin.amapPoiId || "",
       stage: checkin.stage || "景点",
       note: checkin.note,
       coverImage: checkin.coverImage,
@@ -182,88 +164,15 @@ export function CheckinTimeline({ checkins, onAdd, onUpdate, onDelete }: Checkin
     setIsVisitedAtPickerOpen(false);
     setCityPickerMode(null);
     setCityQuery("");
-    setIsPoiPickerOpen(false);
-    setPoiQuery("");
-    setPoiResults([]);
-    setPoiStatus("");
   };
-
-  useBackLayer("checkin-map", isMapOpen, () => setIsMapOpen(false), 90);
-  useBackLayer(
-    "checkin-city-picker",
-    Boolean(cityPickerMode),
-    () => {
-      setCityPickerMode(null);
-      setCityQuery("");
-    },
-    85
-  );
-  useBackLayer(
-    "checkin-poi-picker",
-    isPoiPickerOpen,
-    () => {
-      setIsPoiPickerOpen(false);
-      setPoiQuery("");
-      setPoiResults([]);
-      setPoiStatus("");
-    },
-    84
-  );
-  useBackLayer("checkin-date-picker", isVisitedAtPickerOpen, () => setIsVisitedAtPickerOpen(false), 83);
-  useBackLayer("checkin-form", isFormOpen, closeForm, 80);
 
   const selectCity = (city: string) => {
     setForm((current) => ({
       ...current,
-      destination: city
+      ...(cityPickerMode === "location" ? { location: city } : { destination: city })
     }));
     setCityPickerMode(null);
     setCityQuery("");
-  };
-
-  const openPoiPicker = () => {
-    setPoiQuery(form.location || form.destination || "");
-    setPoiStatus("");
-    setPoiResults([]);
-    setIsPoiPickerOpen(true);
-  };
-
-  const searchPoi = async () => {
-    const query = poiQuery.trim();
-    if (!query) {
-      setPoiStatus("请输入地点关键词。");
-      setPoiResults([]);
-      return;
-    }
-
-    setIsSearchingPoi(true);
-    setPoiStatus("");
-    try {
-      const results = await searchAmapPois(query);
-      setPoiResults(results);
-      if (results.length === 0) setPoiStatus("没有找到相关地点，请换个关键词。");
-    } catch (error) {
-      setPoiResults([]);
-      setPoiStatus(error instanceof Error ? error.message : "地点搜索失败。");
-    } finally {
-      setIsSearchingPoi(false);
-    }
-  };
-
-  const selectPoi = (poi: AmapPoi) => {
-    setForm((current) => ({
-      ...current,
-      location: poi.name,
-      placeName: poi.name,
-      placeAddress: poi.address || poi.district,
-      longitude: poi.longitude,
-      latitude: poi.latitude,
-      amapPoiId: poi.id
-    }));
-    setIsPoiPickerOpen(false);
-    setPoiQuery("");
-    setPoiResults([]);
-    setPoiStatus("");
   };
 
   const handleCoverChange = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -301,11 +210,6 @@ export function CheckinTimeline({ checkins, onAdd, onUpdate, onDelete }: Checkin
         title: form.title.trim(),
         location: form.location.trim(),
         destination: form.destination.trim(),
-        placeName: form.placeName.trim(),
-        placeAddress: form.placeAddress.trim(),
-        longitude: form.longitude,
-        latitude: form.latitude,
-        amapPoiId: form.amapPoiId.trim(),
         stage: form.stage,
         note: form.note.trim(),
         coverImage: form.coverImage.trim(),
@@ -335,9 +239,12 @@ export function CheckinTimeline({ checkins, onAdd, onUpdate, onDelete }: Checkin
 
   const toggleMonth = (key: string) => {
     setExpandedMonths((current) => {
-      const next = toggleExpandedMonth(current, key);
-      hasManualMonthPreference.current = true;
-      window.localStorage.setItem(CHECKIN_EXPANDED_MONTHS_STORAGE_KEY, serializeExpandedMonths(next));
+      const next = new Set(current);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
       return next;
     });
   };
@@ -430,7 +337,7 @@ export function CheckinTimeline({ checkins, onAdd, onUpdate, onDelete }: Checkin
                       type="button"
                       onClick={() => toggleMonth(monthKey)}
                       aria-label={isExpanded ? "折叠本月行程" : "展开本月行程"}
-                      className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-slate-100 text-slate-500 ring-1 ring-slate-200 shadow-sm active:scale-95"
+                      className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-slate-400 active:bg-slate-100"
                     >
                       {isExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
                     </button>
@@ -568,7 +475,7 @@ export function CheckinTimeline({ checkins, onAdd, onUpdate, onDelete }: Checkin
                 <span className="mb-1 block text-xs font-bold text-slate-400">地点 *</span>
                 <button
                   type="button"
-                  onClick={openPoiPicker}
+                  onClick={() => setCityPickerMode("location")}
                   className="flex h-12 w-full items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-slate-50 px-4 text-left text-sm font-semibold text-slate-900 active:scale-[0.99]"
                 >
                   <span className={form.location ? "truncate text-slate-900" : "truncate text-slate-400"}>{form.location || "例如：云南大理"}</span>
@@ -686,85 +593,11 @@ export function CheckinTimeline({ checkins, onAdd, onUpdate, onDelete }: Checkin
         />
       ) : null}
 
-      {isPoiPickerOpen ? (
-        <div className="fixed inset-0 z-[85] grid place-items-center bg-slate-950/45 px-4 backdrop-blur-sm">
-          <section className="flex max-h-[76vh] w-full max-w-[420px] flex-col rounded-[28px] bg-white shadow-2xl ring-1 ring-slate-200">
-            <div className="flex items-center justify-between gap-3 border-b border-slate-100 p-4">
-              <div>
-                <p className="text-xs font-bold text-slate-400">高德地点</p>
-                <h2 className="text-lg font-extrabold text-slate-950">选择打卡地点</h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsPoiPickerOpen(false);
-                  setPoiQuery("");
-                  setPoiResults([]);
-                  setPoiStatus("");
-                }}
-                aria-label="关闭地点选择"
-                className="grid h-9 w-9 place-items-center rounded-full bg-slate-100 text-slate-600"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="p-4">
-              <div className="flex gap-2">
-                <label className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-2xl bg-slate-100 px-3">
-                  <Search className="h-4 w-4 text-slate-400" />
-                  <input
-                    value={poiQuery}
-                    onChange={(event) => setPoiQuery(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") void searchPoi();
-                    }}
-                    placeholder="搜索景点、车站、餐厅或城市"
-                    className="min-w-0 flex-1 bg-transparent text-sm font-semibold text-slate-900 outline-none placeholder:text-slate-400"
-                  />
-                </label>
-                <button
-                  type="button"
-                  onClick={() => void searchPoi()}
-                  disabled={isSearchingPoi}
-                  className="rounded-2xl bg-slate-950 px-4 text-sm font-bold text-white active:scale-95 disabled:bg-slate-300"
-                >
-                  {isSearchingPoi ? "搜索中" : "搜索"}
-                </button>
-              </div>
-              {poiStatus ? <p className="mt-3 rounded-2xl bg-slate-50 px-3 py-2 text-xs font-bold text-slate-500">{poiStatus}</p> : null}
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
-              <div className="overflow-hidden rounded-[24px] border border-slate-100">
-                {poiResults.map((poi) => {
-                  const selected = poi.id === form.amapPoiId;
-                  return (
-                    <button
-                      key={poi.id}
-                      type="button"
-                      onClick={() => selectPoi(poi)}
-                      className="flex min-h-16 w-full items-center justify-between gap-3 border-b border-slate-100 px-4 py-3 text-left last:border-b-0 active:bg-slate-50"
-                    >
-                      <span className="min-w-0">
-                        <span className="block truncate text-base font-bold text-slate-950">{poi.name}</span>
-                        <span className="mt-1 block truncate text-xs font-semibold text-slate-400">
-                          {[poi.city, poi.district, poi.address].filter(Boolean).join(" · ")}
-                        </span>
-                      </span>
-                      {selected ? <CheckCircle2 className="h-6 w-6 shrink-0 text-emerald-600" /> : <span className="h-6 w-6 shrink-0 rounded-full border-2 border-slate-300" />}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </section>
-        </div>
-      ) : null}
-
       {cityPickerMode ? (
         <div className="fixed inset-0 z-[85] grid place-items-center bg-slate-950/45 px-4 backdrop-blur-sm">
           <section className="flex max-h-[76vh] w-full max-w-[420px] flex-col rounded-[28px] bg-white shadow-2xl ring-1 ring-slate-200">
             <div className="flex items-center justify-between gap-3 border-b border-slate-100 p-4">
-              <h2 className="text-lg font-extrabold text-slate-950">选择目的地标签</h2>
+              <h2 className="text-lg font-extrabold text-slate-950">{cityPickerMode === "location" ? "选择地点" : "选择目的地标签"}</h2>
               <button
                 type="button"
                 onClick={() => {
@@ -805,7 +638,7 @@ export function CheckinTimeline({ checkins, onAdd, onUpdate, onDelete }: Checkin
             <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
               <div className="overflow-hidden rounded-[24px] border border-slate-100">
                 {filteredCities.map((city) => {
-                  const selected = city === form.destination;
+                  const selected = city === (cityPickerMode === "location" ? form.location : form.destination);
                   return (
                     <button
                       key={city}

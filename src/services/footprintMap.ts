@@ -12,12 +12,7 @@ export interface AmapConfig {
   securityCode: string;
 }
 
-type EnvLike = Partial<
-  Record<
-    "VITE_AMAP_KEY" | "VITE_AMAP_SECURITY_CODE" | "VITE_AMAP_WEB_KEY" | "VITE_AMAP_SECURITY_JS_CODE",
-    string
-  >
->;
+type EnvLike = Partial<Record<"VITE_AMAP_KEY" | "VITE_AMAP_SECURITY_CODE" | "VITE_AMAP_WEB_KEY" | "VITE_AMAP_SECURITY_JS_CODE", string>>;
 
 const cityCoordinates: Record<string, { position: [number, number]; preview: { x: number; y: number } }> = {
   北京: { position: [116.4074, 39.9042], preview: { x: 67, y: 28 } },
@@ -44,7 +39,8 @@ const cityCoordinates: Record<string, { position: [number, number]; preview: { x
   武汉: { position: [114.3054, 30.5931], preview: { x: 61, y: 58 } },
   长沙: { position: [112.9388, 28.2282], preview: { x: 58, y: 66 } },
   湘潭: { position: [112.944052, 27.82973], preview: { x: 58, y: 67 } },
-  衡阳: { position: [112.607693, 26.900358], preview: { x: 58, y: 69 } },
+  衡阳: { position: [112.607693, 26.900358], preview: { x: 57, y: 69 } },
+  南昌: { position: [115.858198, 28.682892], preview: { x: 63, y: 64 } },
   拉萨: { position: [91.1322, 29.6604], preview: { x: 23, y: 60 } }
 };
 

@@ -24,20 +24,10 @@ const envSchema = z.object({
     .transform((value) => value.toLowerCase() === "true"),
   APP_APK_URL: z.string().url().default("http://localhost:3001/downloads/xintu-1.0.apk"),
   APP_RELEASE_NOTES: z.string().default("本地开发版本"),
-  APP_PUBLISHED_AT: z.string().datetime().default("2026-05-24T00:00:00.000Z"),
-  SMTP_HOST: z.string().default("smtp.qq.com"),
-  SMTP_PORT: z.coerce.number().int().positive().default(465),
-  SMTP_SECURE: z
-    .string()
-    .default("true")
-    .transform((value) => value.toLowerCase() === "true"),
-  SMTP_USER: z.string().optional(),
-  SMTP_PASS: z.string().optional(),
-  SMTP_FROM: z.string().email().optional()
+  APP_PUBLISHED_AT: z.string().datetime().default("2026-05-24T00:00:00.000Z")
 });
 
 export const config = envSchema.parse(process.env);
-
 export const corsOrigins = config.CORS_ORIGIN.split(",")
   .map((origin) => origin.trim())
   .filter(Boolean);

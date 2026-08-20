@@ -1,7 +1,5 @@
 import { ArrowLeft, Bookmark, CalendarDays, Eye, Heart, MapPin, MessageCircle, Send, Users, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { useBackLayer } from "../navigation/useBackLayer";
-import { PostImageLightbox } from "../components/PostImageLightbox";
+import { useEffect, useState } from "react";
 import type { Comment as TravelComment, TravelPost, TripMateOverview } from "../types";
 import { fallbackAvatarImage, getDisplayAvatar } from "../utils/mediaUrl";
 
@@ -34,21 +32,14 @@ export function PostDetailScreen({
   const [applyMessage, setApplyMessage] = useState("");
   const [isApplying, setIsApplying] = useState(false);
   const [applyStatus, setApplyStatus] = useState("");
-  const [activeImageIndex, setActiveImageIndex] = useState(0);
-  const [isLightboxOpen, setIsLightboxOpen] = useState(false);
-  const carouselRef = useRef<HTMLDivElement | null>(null);
   const postImages = post.images?.length ? post.images : [post.coverImage].filter(Boolean);
+  const [activeImage, setActiveImage] = useState(postImages[0] ?? post.coverImage);
   const isOwnPost = post.author.id === currentUserId;
   const existingTripMateRequest = tripMateRequests.sent.find((request) => request.post.id === post.id);
   const canApplyTripMate = Boolean(post.isRecruiting && !post.tripMateIsFull && !isOwnPost && !existingTripMateRequest);
 
-  useBackLayer("post-detail-lightbox", isLightboxOpen, () => setIsLightboxOpen(false), 90);
-  useBackLayer("post-detail-tripmate-apply", isApplyOpen, () => setIsApplyOpen(false), 80);
-
   useEffect(() => {
-    setActiveImageIndex(0);
-    const container = carouselRef.current;
-    if (container) container.scrollTo({ left: 0, behavior: "auto" });
+    setActiveImage((post.images?.length ? post.images : [post.coverImage].filter(Boolean))[0] ?? post.coverImage);
   }, [post.id, post.coverImage, post.images]);
 
   const submitComment = async () => {
@@ -74,19 +65,6 @@ export function PostDetailScreen({
     } finally {
       setIsApplying(false);
     }
-  };
-
-  const handleCarouselScroll = () => {
-    const container = carouselRef.current;
-    if (!container || container.clientWidth === 0) return;
-    setActiveImageIndex(Math.round(container.scrollLeft / container.clientWidth));
-  };
-
-  const scrollToImage = (index: number) => {
-    const container = carouselRef.current;
-    if (!container) return;
-    container.scrollTo({ left: container.clientWidth * index, behavior: "smooth" });
-    setActiveImageIndex(index);
   };
 
   return (
@@ -115,49 +93,28 @@ export function PostDetailScreen({
             onClick={() => onCollect(post.id)}
             className="grid h-11 w-11 place-items-center rounded-full bg-white/90 text-slate-800 shadow-sm ring-1 ring-slate-200 backdrop-blur transition active:scale-95"
           >
-            <Bookmark className={`h-5 w-5 ${post.collected ? "fill-slate-950 text-slate-950" : "text-slate-800"}`} />
+            <Bookmark className={`h-5 w-5 ${post.collected ? "fill-slate-950 text-slate-950" : ""}`} />
           </button>
         </div>
       </div>
-
       <div className="relative">
-        <div
-          ref={carouselRef}
-          onScroll={handleCarouselScroll}
-          className="flex h-[46vh] min-h-80 snap-x snap-mandatory overflow-x-auto scroll-smooth"
-        >
-          {postImages.map((image, index) => (
-            <button
-              key={`${image}-${index}`}
-              type="button"
-              onClick={() => {
-                setActiveImageIndex(index);
-                setIsLightboxOpen(true);
-              }}
-              className="h-full w-full shrink-0 snap-center"
-            >
-              <img src={image} alt={`${post.title} 图片 ${index + 1}`} className="h-full w-full object-cover" />
-            </button>
-          ))}
-        </div>
-
+        <img src={activeImage || post.coverImage} alt={post.title} className="h-[46vh] min-h-80 w-full object-cover" />
         {postImages.length > 1 ? (
-          <>
-            <div className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full bg-slate-950/70 px-3 py-1 text-xs font-bold text-white backdrop-blur">
-              {activeImageIndex + 1} / {postImages.length}
-            </div>
-            <div className="absolute inset-x-0 bottom-12 flex justify-center gap-1.5">
-              {postImages.map((image, index) => (
-                <button
-                  key={`dot-${image}-${index}`}
-                  type="button"
-                  onClick={() => scrollToImage(index)}
-                  aria-label={`查看第 ${index + 1} 张图片`}
-                  className={`h-1.5 rounded-full transition ${index === activeImageIndex ? "w-6 bg-white" : "w-1.5 bg-white/60"}`}
-                />
-              ))}
-            </div>
-          </>
+          <div className="absolute inset-x-0 bottom-10 flex gap-2 overflow-x-auto px-5 pb-2">
+            {postImages.map((image, index) => (
+              <button
+                key={`${image}-${index}`}
+                type="button"
+                onClick={() => setActiveImage(image)}
+                aria-label={`查看第 ${index + 1} 张图片`}
+                className={`h-14 w-14 shrink-0 overflow-hidden rounded-2xl ring-2 transition active:scale-95 ${
+                  image === activeImage ? "ring-white" : "ring-white/35"
+                }`}
+              >
+                <img src={image} alt="" className="h-full w-full object-cover" />
+              </button>
+            ))}
+          </div>
         ) : null}
       </div>
 
@@ -334,15 +291,6 @@ export function PostDetailScreen({
             </button>
           </section>
         </div>
-      ) : null}
-
-      {isLightboxOpen ? (
-        <PostImageLightbox
-          images={postImages}
-          activeIndex={activeImageIndex}
-          onIndexChange={setActiveImageIndex}
-          onClose={() => setIsLightboxOpen(false)}
-        />
       ) : null}
     </main>
   );

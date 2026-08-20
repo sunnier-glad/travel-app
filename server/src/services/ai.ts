@@ -23,11 +23,30 @@ export interface TripPlanReference {
   destination: string;
 }
 
+export type TripPlanRouteMode = "driving" | "walking" | "transit" | "mixed";
+
+export interface TripPlanStop {
+  id: string;
+  dayIndex: number;
+  order: number;
+  name: string;
+  type: "start" | "transport" | "spot" | "food" | "stay" | "other";
+  description: string;
+  amapPoiId: string;
+  longitude: number | null;
+  latitude: number | null;
+  resolvedAddress: string;
+  resolutionStatus: "pending" | "resolved" | "failed";
+}
+
 export interface TripPlanResult {
   title: string;
   summary: string;
   days: Array<{ title: string; items: string[] }>;
   references: TripPlanReference[];
+  routeMode: TripPlanRouteMode;
+  routeStops: TripPlanStop[];
+  routeSegments: [];
   message: string;
   usedAi: boolean;
 }
@@ -39,7 +58,7 @@ export interface TripPlanChatMessage {
 
 export interface TripPlanAdjustInput extends TripPlanInput {
   instruction: string;
-  currentPlan: Pick<TripPlanResult, "title" | "summary" | "days" | "references">;
+  currentPlan: Pick<TripPlanResult, "title" | "summary" | "days" | "references" | "routeMode" | "routeStops">;
   history: TripPlanChatMessage[];
 }
 
@@ -94,6 +113,91 @@ function hasAiConfig() {
   return Boolean(config.DASHSCOPE_API_KEY || config.GEMINI_API_KEY);
 }
 
+function createRouteStop(
+  id: string,
+  dayIndex: number,
+  order: number,
+  name: string,
+  type: TripPlanStop["type"],
+  description: string
+): TripPlanStop {
+  return {
+    id,
+    dayIndex,
+    order,
+    name,
+    type,
+    description,
+    amapPoiId: "",
+    longitude: null,
+    latitude: null,
+    resolvedAddress: "",
+    resolutionStatus: "pending"
+  };
+}
+
+function buildFallbackStops(input: TripPlanInput, days: TripPlanResult["days"]): TripPlanStop[] {
+  const stops: TripPlanStop[] = [];
+  const startName = input.fromCity || input.destination;
+  stops.push(createRouteStop("stop-start", 0, 0, startName, "start", "出发"));
+
+  days.forEach((day, dayIndex) => {
+    const dayOrderOffset = dayIndex === 0 ? 1 : 0;
+    if (dayIndex === 0 && input.destination !== startName) {
+      stops.push(createRouteStop(`stop-destination-${dayIndex}`, dayIndex, 1, input.destination, "spot", "核心目的地"));
+    }
+
+    const firstItem = day.items[0]?.trim();
+    if (firstItem) {
+      const normalizedName = firstItem.replace(/^(上午|下午|晚上|抵达|前往|入住|安排)/, "").trim() || `${input.destination}第${dayIndex + 1}天`;
+      stops.push(
+        createRouteStop(
+          `stop-day-${dayIndex}`,
+          dayIndex,
+          dayOrderOffset + 1,
+          normalizedName,
+          dayIndex === 0 ? "transport" : "spot",
+          day.title
+        )
+      );
+    }
+  });
+
+  return stops;
+}
+
+function normalizeRouteStops(input: TripPlanInput, days: TripPlanResult["days"], routeStops: unknown): TripPlanStop[] {
+  if (!Array.isArray(routeStops)) return buildFallbackStops(input, days);
+
+  const nextStops = routeStops
+    .map((stop, index) => {
+      if (!stop || typeof stop !== "object") return null;
+      const record = stop as Partial<TripPlanStop>;
+      const name = typeof record.name === "string" ? record.name.trim() : "";
+      if (!name) return null;
+      return {
+        id: typeof record.id === "string" && record.id.trim() ? record.id : `stop-${index + 1}`,
+        dayIndex: Number.isInteger(record.dayIndex) && Number(record.dayIndex) >= 0 ? Number(record.dayIndex) : 0,
+        order: Number.isInteger(record.order) && Number(record.order) >= 0 ? Number(record.order) : index,
+        name,
+        type:
+          record.type === "start" || record.type === "transport" || record.type === "spot" || record.type === "food" || record.type === "stay" || record.type === "other"
+            ? record.type
+            : "spot",
+        description: typeof record.description === "string" ? record.description : "",
+        amapPoiId: typeof record.amapPoiId === "string" ? record.amapPoiId : "",
+        longitude: typeof record.longitude === "number" && Number.isFinite(record.longitude) ? record.longitude : null,
+        latitude: typeof record.latitude === "number" && Number.isFinite(record.latitude) ? record.latitude : null,
+        resolvedAddress: typeof record.resolvedAddress === "string" ? record.resolvedAddress : "",
+        resolutionStatus: record.resolutionStatus === "resolved" || record.resolutionStatus === "failed" ? record.resolutionStatus : "pending"
+      } satisfies TripPlanStop;
+    })
+    .filter((stop): stop is TripPlanStop => Boolean(stop))
+    .sort((left, right) => left.dayIndex - right.dayIndex || left.order - right.order);
+
+  return nextStops.length > 0 ? nextStops : buildFallbackStops(input, days);
+}
+
 export async function polishTravelNote(content: string): Promise<PolishResult> {
   if (!hasAiConfig()) {
     return {
@@ -121,20 +225,24 @@ function fallbackTripPlan(input: TripPlanInput, references: TripPlanReference[],
   const totalDays = Math.max(1, Math.min(10, input.days || 3));
   const mainReference = references[0];
   const preferenceText = input.preferences.length ? input.preferences.join("、") : "轻松游玩";
+  const days = Array.from({ length: totalDays }, (_, index) => ({
+    title: `第 ${index + 1} 天`,
+    items:
+      index === 0
+        ? [`抵达${input.destination}，入住${input.stay}区域`, `参考站内游记：${mainReference?.title ?? "选择轻松路线"}`, `晚上安排${preferenceText}相关体验`]
+        : index === totalDays - 1
+          ? ["上午补充小众景点或市场路线", "整理行李并预留返程时间", "预算复盘：交通、住宿、餐饮分开记录"]
+          : ["上午安排热门景点，避开正午高峰", `下午根据${preferenceText}选择体验`, "晚上留给当地美食和散步路线"]
+  }));
 
   return {
     title: `${input.destination}${totalDays}天旅行流程`,
     summary: `从${input.fromCity || "出发城市"}出发，按${input.budget || "合理"}元预算、${input.people || "2"}人、${input.transport}和${input.stay}住宿偏好规划。方案参考了站内相关游记，并按${preferenceText}做了节奏安排。`,
-    days: Array.from({ length: totalDays }, (_, index) => ({
-      title: `第 ${index + 1} 天`,
-      items:
-        index === 0
-          ? [`抵达${input.destination}，入住${input.stay}区域`, `参考站内游记：${mainReference?.title ?? "选择轻松路线"}`, `晚上安排${preferenceText}相关体验`]
-          : index === totalDays - 1
-            ? ["上午补充小众景点或市场路线", "整理行李并预留返程时间", "预算复盘：交通、住宿、餐饮分开记录"]
-            : ["上午安排热门景点，避开正午高峰", `下午根据${preferenceText}选择体验`, "晚上留给当地美食和散步路线"]
-    })),
+    days,
     references,
+    routeMode: "mixed",
+    routeStops: buildFallbackStops(input, days),
+    routeSegments: [],
     message,
     usedAi: false
   };
@@ -149,17 +257,22 @@ function parseTripPlanJson(text: string, input: TripPlanInput, references: TripP
   try {
     const parsed = JSON.parse(cleaned.slice(firstBrace, lastBrace + 1)) as Partial<TripPlanResult>;
     if (!parsed.title || !parsed.summary || !Array.isArray(parsed.days)) return null;
+    const days = parsed.days
+      .slice(0, Math.max(1, Math.min(10, input.days || 3)))
+      .map((day, index) => ({
+        title: typeof day?.title === "string" ? day.title : `第 ${index + 1} 天`,
+        items: Array.isArray(day?.items) ? day.items.slice(0, 6).map(String) : []
+      }))
+      .filter((day) => day.items.length > 0);
+
     return {
       title: String(parsed.title),
       summary: String(parsed.summary),
-      days: parsed.days
-        .slice(0, Math.max(1, Math.min(10, input.days || 3)))
-        .map((day, index) => ({
-          title: typeof day?.title === "string" ? day.title : `第 ${index + 1} 天`,
-          items: Array.isArray(day?.items) ? day.items.slice(0, 6).map(String) : []
-        }))
-        .filter((day) => day.items.length > 0),
+      days,
       references,
+      routeMode: parsed.routeMode === "driving" || parsed.routeMode === "walking" || parsed.routeMode === "transit" ? parsed.routeMode : "mixed",
+      routeStops: normalizeRouteStops(input, days, parsed.routeStops),
+      routeSegments: [],
       message,
       usedAi: true
     };
@@ -170,7 +283,7 @@ function parseTripPlanJson(text: string, input: TripPlanInput, references: TripP
 
 function fallbackAdjustedTripPlan(input: TripPlanAdjustInput, references: TripPlanReference[], message = "AI 服务暂时不可用，已按你的要求做本地调整。"): TripPlanResult {
   const firstInstruction = `根据你的新要求调整：${input.instruction}`;
-  const nextDays =
+  const days =
     input.currentPlan.days.length > 0
       ? input.currentPlan.days.map((day, index) => ({
           title: day.title || `第 ${index + 1} 天`,
@@ -181,8 +294,14 @@ function fallbackAdjustedTripPlan(input: TripPlanAdjustInput, references: TripPl
   return {
     title: input.currentPlan.title || `${input.destination}${input.days}天旅行流程`,
     summary: `${input.currentPlan.summary} 已补充调整：${input.instruction}`,
-    days: nextDays,
+    days,
     references,
+    routeMode: input.currentPlan.routeMode || "mixed",
+    routeStops:
+      input.currentPlan.routeStops.length > 0
+        ? input.currentPlan.routeStops
+        : buildFallbackStops(input, days),
+    routeSegments: [],
     message,
     usedAi: false
   };

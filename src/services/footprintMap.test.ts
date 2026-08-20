@@ -11,9 +11,9 @@ function checkin(input: Partial<Checkin>): Checkin {
     destination: input.destination ?? "大理",
     placeName: input.placeName ?? "",
     placeAddress: input.placeAddress ?? "",
+    amapPoiId: input.amapPoiId ?? "",
     longitude: input.longitude ?? null,
     latitude: input.latitude ?? null,
-    amapPoiId: input.amapPoiId ?? "",
     stage: input.stage ?? "景点",
     note: input.note ?? "",
     coverImage: input.coverImage ?? "",
@@ -38,35 +38,24 @@ test("buildFootprintPoints creates unique city points sorted by visited time", (
   assert.equal(points[0].checkinCount, 2);
 });
 
-test("buildFootprintPoints uses saved AMap coordinates before city fallback", () => {
+test("buildFootprintPoints uses saved exact coordinates before city fallback", () => {
   const points = buildFootprintPoints([
     checkin({
-      id: "poi-dali-old-town",
+      id: "poi-1",
       location: "大理古城",
       destination: "大理",
       placeName: "大理古城南门",
       longitude: 100.16832,
       latitude: 25.69397
-    }),
-    checkin({
-      id: "poi-dali-erhai",
-      location: "洱海生态廊道",
-      destination: "大理",
-      longitude: 100.19877,
-      latitude: 25.71758
     })
   ]);
 
-  assert.equal(points.length, 2);
-  assert.deepEqual(
-    points.map((point) => point.city),
-    ["大理古城南门", "洱海生态廊道"]
-  );
-  assert.deepEqual(points[0].position, [100.16832, 25.69397]);
-  assert.deepEqual(points[1].position, [100.19877, 25.71758]);
+  assert.equal(points.length, 1);
+  assert.equal(points[0]?.city, "大理古城南门");
+  assert.deepEqual(points[0]?.position, [100.16832, 25.69397]);
 });
 
-test("buildFootprintPoints locates Hunan legacy city checkins in Hunan", () => {
+test("buildFootprintPoints locates Xiangtan and Hengyang in Hunan", () => {
   const points = buildFootprintPoints([
     checkin({ id: "xiangtan", location: "湖南湘潭", destination: "湘潭" }),
     checkin({ id: "hengyang", location: "湖南衡阳", destination: "衡阳" })
@@ -76,26 +65,17 @@ test("buildFootprintPoints locates Hunan legacy city checkins in Hunan", () => {
     points.map((point) => point.city),
     ["湘潭", "衡阳"]
   );
-  assert.deepEqual(points[0].position, [112.944052, 27.82973]);
-  assert.deepEqual(points[1].position, [112.607693, 26.900358]);
+  assert.deepEqual(points[0]?.position, [112.944052, 27.82973]);
+  assert.deepEqual(points[1]?.position, [112.607693, 26.900358]);
 });
 
-test("getAmapConfig reads vite env values without exposing defaults", () => {
-  const config = getAmapConfig({ VITE_AMAP_KEY: "web-key", VITE_AMAP_SECURITY_CODE: "security-code" });
-
-  assert.deepEqual(config, {
+test("getAmapConfig reads vite env values and legacy aliases", () => {
+  assert.deepEqual(getAmapConfig({ VITE_AMAP_KEY: "web-key", VITE_AMAP_SECURITY_CODE: "security-code" }), {
     key: "web-key",
     securityCode: "security-code"
   });
-});
 
-test("getAmapConfig accepts legacy vite env aliases used by mobile build commands", () => {
-  const config = getAmapConfig({
-    VITE_AMAP_WEB_KEY: "legacy-web-key",
-    VITE_AMAP_SECURITY_JS_CODE: "legacy-security-code"
-  });
-
-  assert.deepEqual(config, {
+  assert.deepEqual(getAmapConfig({ VITE_AMAP_WEB_KEY: "legacy-web-key", VITE_AMAP_SECURITY_JS_CODE: "legacy-security-code" }), {
     key: "legacy-web-key",
     securityCode: "legacy-security-code"
   });

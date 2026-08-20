@@ -1,6 +1,5 @@
-import { Loader2, LocateFixed, Map as MapIcon, MapPin, X } from "lucide-react";
+import { Loader2, Map as MapIcon, MapPin, Route, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { loadAmap } from "../services/amapLoader";
 import { getAmapConfig, type FootprintPoint } from "../services/footprintMap";
 
 interface FootprintMapModalProps {
@@ -9,6 +8,40 @@ interface FootprintMapModalProps {
 }
 
 type AMapGlobal = any;
+
+declare global {
+  interface Window {
+    AMap?: AMapGlobal;
+    _AMapSecurityConfig?: {
+      securityJsCode: string;
+    };
+  }
+}
+
+let amapLoader: Promise<AMapGlobal> | null = null;
+
+function loadAmap(key: string, securityCode: string) {
+  if (window.AMap) return Promise.resolve(window.AMap);
+  if (amapLoader) return amapLoader;
+
+  window._AMapSecurityConfig = { securityJsCode: securityCode };
+  amapLoader = new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = `https://webapi.amap.com/maps?v=2.0&key=${encodeURIComponent(key)}`;
+    script.async = true;
+    script.onload = () => {
+      if (window.AMap) {
+        resolve(window.AMap);
+      } else {
+        reject(new Error("高德地图加载失败。"));
+      }
+    };
+    script.onerror = () => reject(new Error("高德地图网络加载失败。"));
+    document.head.appendChild(script);
+  });
+
+  return amapLoader;
+}
 
 export function FootprintMapModal({ points, onClose }: FootprintMapModalProps) {
   const mapRef = useRef<HTMLDivElement | null>(null);
@@ -34,7 +67,7 @@ export function FootprintMapModal({ points, onClose }: FootprintMapModalProps) {
     setStatus("正在加载足迹地图...");
     setHasError(false);
 
-    loadAmap()
+    loadAmap(config.key, config.securityCode)
       .then((AMap) => {
         if (cancelled || !mapRef.current) return;
 
@@ -98,7 +131,7 @@ export function FootprintMapModal({ points, onClose }: FootprintMapModalProps) {
         </header>
 
         <div className="relative h-[420px] min-h-[360px] bg-slate-100">
-          <div ref={mapRef} className="footprint-amap h-full w-full" />
+          <div ref={mapRef} className="h-full w-full" />
           {status ? (
             <div className="absolute inset-0 grid place-items-center bg-white/85 px-6 text-center backdrop-blur-sm">
               <div>
@@ -124,10 +157,10 @@ export function FootprintMapModal({ points, onClose }: FootprintMapModalProps) {
           </div>
           <div className="rounded-2xl bg-slate-50 p-3">
             <p className="flex items-center gap-1 text-base font-extrabold text-slate-950">
-              <LocateFixed className="h-4 w-4" />
-              定位
+              <Route className="h-4 w-4" />
+              轨迹
             </p>
-            <p className="text-[10px] font-bold text-slate-400">坐标</p>
+            <p className="text-[10px] font-bold text-slate-400">连线</p>
           </div>
         </footer>
       </section>

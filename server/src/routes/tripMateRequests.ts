@@ -2,7 +2,6 @@ import { Router } from "express";
 import { requireAuth, type AuthedRequest } from "../middleware/auth.js";
 import { HttpError } from "../middleware/error.js";
 import { prisma } from "../prisma.js";
-import { getTripMateStatus } from "../services/tripMateStatus.js";
 import { asyncRoute } from "./helpers.js";
 
 const router = Router();
@@ -29,6 +28,13 @@ const requestInclude = {
   requester: true
 };
 
+function getRecruitingStatus(post: { isRecruiting: boolean; tripPeopleLimit: string; tripMateRequests: { status: string }[] }) {
+  const acceptedCount = post.tripMateRequests.filter((request) => request.status === acceptedStatus).length;
+  const peopleLimit = Number.parseInt(post.tripPeopleLimit.match(/\d+/)?.[0] ?? "", 10);
+  const isFull = Boolean(post.isRecruiting && Number.isFinite(peopleLimit) && peopleLimit > 0 && acceptedCount >= peopleLimit);
+  return { acceptedCount, isFull };
+}
+
 function mapPostSummary(post: {
   id: string;
   title: string;
@@ -43,7 +49,7 @@ function mapPostSummary(post: {
   images: { url: string }[];
   tripMateRequests: { status: string }[];
 }) {
-  const recruitingStatus = getTripMateStatus(post);
+  const recruitingStatus = getRecruitingStatus(post);
   return {
     id: post.id,
     title: post.title,

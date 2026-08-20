@@ -15,7 +15,10 @@ test("generateTripPlan calls DashScope compatible chat API when configured", asy
     calls.push({
       url: String(url),
       body,
-      authorization: init?.headers instanceof Headers ? init.headers.get("authorization") ?? undefined : (init?.headers as Record<string, string> | undefined)?.Authorization
+      authorization:
+        init?.headers instanceof Headers
+          ? init.headers.get("authorization") ?? undefined
+          : (init?.headers as Record<string, string> | undefined)?.Authorization
     });
 
     return new Response(
@@ -26,7 +29,12 @@ test("generateTripPlan calls DashScope compatible chat API when configured", asy
               content: JSON.stringify({
                 title: "大理 3 天慢旅行",
                 summary: "从郑州出发，按 2000 元预算安排大理慢旅行。",
-                days: [{ title: "第 1 天", items: ["抵达大理", "入住古城附近", "晚上吃本地菜"] }]
+                days: [{ title: "第 1 天", items: ["抵达大理", "入住古城附近", "晚上吃本地菜"] }],
+                routeMode: "mixed",
+                routeStops: [
+                  { id: "stop-1", dayIndex: 0, order: 0, name: "郑州", type: "start", description: "出发" },
+                  { id: "stop-2", dayIndex: 0, order: 1, name: "大理", type: "spot", description: "目的地" }
+                ]
               })
             }
           }
@@ -54,6 +62,9 @@ test("generateTripPlan calls DashScope compatible chat API when configured", asy
 
     assert.equal(result.usedAi, true);
     assert.equal(result.title, "大理 3 天慢旅行");
+    assert.equal(result.routeMode, "mixed");
+    assert.equal(result.routeStops.length, 2);
+    assert.deepEqual(result.routeSegments, []);
     assert.equal(calls.length, 1);
     assert.equal(calls[0].url, "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions");
     assert.equal(calls[0].authorization, "Bearer sk-test");

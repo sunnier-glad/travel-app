@@ -1,42 +1,16 @@
 node_modules/
-server/node_modules/
-
-# Build outputs and caches
 build/
 dist/
-server/dist/
 coverage/
-android/.gradle/
-android/app/build/
-apk-check/
-dist-packages/
-Packages/
-.superpowers/
-.worktrees/
-
-# Local runtime data
-server/public/downloads/
-server/public/uploads/
+.DS_Store
 *.log
 *.apk
-*.aab
 *.zip
-
-# Secrets and machine-specific configuration
 .env*
 !.env.example
-*.jks
-*.keystore
-*.pem
-*.p12
-*.pfx
-
-# Local collaboration memory
-docs/CONTEXT_MEMORY.md
-docs/memory/
-
-# Editor and OS files
-.DS_Store
-Thumbs.db
-.idea/
-.vscode/
+.superpowers/
+.worktrees/
+apk-check/
+dist-packages/
+server/public/downloads/
+server/public/uploads/

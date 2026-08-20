@@ -22,7 +22,6 @@
     "express": "^4.21.2",
     "jsonwebtoken": "^9.0.2",
     "multer": "^2.1.1",
-    "nodemailer": "^7.0.10",
     "zod": "^3.25.76"
   },
   "devDependencies": {
@@ -31,7 +30,6 @@
     "@types/express": "^4.17.21",
     "@types/jsonwebtoken": "^9.0.7",
     "@types/multer": "^2.1.0",
-    "@types/nodemailer": "^7.0.2",
     "@types/node": "^22.14.0",
     "prisma": "^6.17.1",
     "tsx": "^4.21.0",

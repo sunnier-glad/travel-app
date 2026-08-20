@@ -3,7 +3,6 @@ import { z } from "zod";
 import { requireAuth, type AuthedRequest } from "../middleware/auth.js";
 import { prisma } from "../prisma.js";
 import { adjustTripPlan, generateTripPlan, polishTravelNote, type TripPlanAdjustInput, type TripPlanInput } from "../services/ai.js";
-import { consumeAiPlanCredit, ensureAiPlanCredit, finishAiGame, getAiGameStatus, startAiGame } from "../services/aiGame.js";
 import { asyncRoute } from "./helpers.js";
 
 const router = Router();
@@ -35,6 +34,20 @@ const planDaySchema = z.object({
   items: z.array(z.string().trim()).default([])
 });
 
+const planStopSchema = z.object({
+  id: z.string().trim().default(""),
+  dayIndex: z.coerce.number().int().min(0).default(0),
+  order: z.coerce.number().int().min(0).default(0),
+  name: z.string().trim().min(1),
+  type: z.enum(["start", "transport", "spot", "food", "stay", "other"]).default("spot"),
+  description: z.string().trim().default(""),
+  amapPoiId: z.string().trim().default(""),
+  longitude: z.coerce.number().nullable().optional().default(null),
+  latitude: z.coerce.number().nullable().optional().default(null),
+  resolvedAddress: z.string().trim().default(""),
+  resolutionStatus: z.enum(["pending", "resolved", "failed"]).default("pending")
+});
+
 const tripPlanAdjustSchema = tripPlanSchema.extend({
   instruction: z.string().trim().min(1).max(500),
   history: z
@@ -50,19 +63,11 @@ const tripPlanAdjustSchema = tripPlanSchema.extend({
     title: z.string().trim().default(""),
     summary: z.string().trim().default(""),
     days: z.array(planDaySchema).default([]),
-    references: z.array(planReferenceSchema).default([])
+    references: z.array(planReferenceSchema).default([]),
+    routeMode: z.enum(["driving", "walking", "transit", "mixed"]).default("mixed"),
+    routeStops: z.array(planStopSchema).default([])
   })
 });
-
-const gameFinishSchema = z.object({
-  roundId: z.string().trim().min(1),
-  won: z.coerce.boolean(),
-  durationMs: z.coerce.number().int().min(0).max(120000).optional()
-});
-
-function getUserId(req: AuthedRequest) {
-  return req.userId ?? "";
-}
 
 async function findTripPlanReferences(destination: string) {
   const posts = await prisma.post.findMany({
@@ -100,42 +105,11 @@ router.post(
   "/trip-plan",
   requireAuth,
   asyncRoute(async (req, res) => {
-    const userId = getUserId(req as AuthedRequest);
     const input = tripPlanSchema.parse(req.body) as TripPlanInput;
-    await ensureAiPlanCredit(userId);
     const fallbackPosts = await findTripPlanReferences(input.destination);
 
-    const result = await generateTripPlan(input, fallbackPosts);
-    const aiGameStatus = await consumeAiPlanCredit(userId);
-    res.json({ ...result, aiGameStatus });
-  })
-);
-
-router.get(
-  "/game-status",
-  requireAuth,
-  asyncRoute(async (req, res) => {
-    const userId = getUserId(req as AuthedRequest);
-    res.json(await getAiGameStatus(userId));
-  })
-);
-
-router.post(
-  "/game/start",
-  requireAuth,
-  asyncRoute(async (req, res) => {
-    const userId = getUserId(req as AuthedRequest);
-    res.json(await startAiGame(userId));
-  })
-);
-
-router.post(
-  "/game/finish",
-  requireAuth,
-  asyncRoute(async (req, res) => {
-    const userId = getUserId(req as AuthedRequest);
-    const input = gameFinishSchema.parse(req.body) as { roundId: string; won: boolean; durationMs?: number };
-    res.json(await finishAiGame({ userId, ...input }));
+    void (req as AuthedRequest).userId;
+    res.json(await generateTripPlan(input, fallbackPosts));
   })
 );
 

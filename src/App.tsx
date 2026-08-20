@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { App as CapacitorApp } from "@capacitor/app";
-import { changeEmail, getMe, sendChangeEmailCode, updateMe, uploadAvatar } from "./api/auth";
+﻿import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { getMe, updateMe, uploadAvatar } from "./api/auth";
 import { ApiError } from "./api/client";
 import { deleteDraft, getDrafts, saveDraft as saveDraftApi } from "./api/drafts";
 import { acceptFriendRequest, getFriendsOverview, rejectFriendRequest, removeFriend, searchUsersForFriend, sendFriendRequest } from "./api/friends";
-import { adjustTripPlan, finishAiGame, generateTripPlan, getAiGameStatus, startAiGame, type AiGameStatus, type AiPlanChatMessage } from "./api/ai";
+import { adjustTripPlan, generateTripPlan, type AiPlanChatMessage } from "./api/ai";
 import { getConversationMessages, getConversations, sendDirectMessage } from "./api/messages";
 import { getNotifications, markAllNotificationsRead, markNotificationRead } from "./api/notifications";
 import {
@@ -18,7 +17,7 @@ import {
   uncollectPost,
   unlikePost
 } from "./api/posts";
-import { getTravelPlans, saveTravelPlan } from "./api/travelPlans";
+import { getTravelPlans, saveTravelPlan, updateTravelPlan } from "./api/travelPlans";
 import { getCheckins, createCheckin, updateCheckin, deleteCheckin } from "./api/checkins";
 import { acceptTripMateRequest, applyTripMate, getTripMateRequests, rejectTripMateRequest } from "./api/tripMateRequests";
 import { clearSession, loadSession, saveSession } from "./auth";
@@ -30,9 +29,7 @@ import { UpdateDialog } from "./components/UpdateDialog";
 import { UserProfileModal } from "./components/UserProfileModal";
 import { categories, emptyDraft, initialState } from "./data";
 import { useAppUpdate } from "./hooks/useAppUpdate";
-import { runTopBackLayer } from "./navigation/backLayerRegistry";
-import { getNextBackAction } from "./navigation/appBackNavigation";
-import { AiAnalysisScreen, createDefaultAiAnalysisFormState, type AiAnalysisFormState, type AiAnalysisResult } from "./screens/AiAnalysisScreen";
+import { AiAnalysisScreen, createDefaultAiAnalysisFormState, type AiAnalysisFormState } from "./screens/AiAnalysisScreen";
 import { AuthScreen } from "./screens/AuthScreen";
 import { HomeScreen } from "./screens/HomeScreen";
 import { MessagesScreen } from "./screens/MessagesScreen";
@@ -48,6 +45,7 @@ import type {
   ConversationSummary,
   DirectMessage,
   Draft,
+  EditableTravelPlan,
   FriendshipStatus,
   FriendRequestSummary,
   FriendSearchResult,
@@ -62,6 +60,7 @@ import type {
 } from "./types";
 import { showIncomingMessageNotification } from "./utils/messageNotifications";
 import { getMessageBadgeCount } from "./utils/unreadCount";
+import { createEditablePlanFromAi } from "./components/plan-editor/planEditorState";
 
 function profileFromSession(session: AuthSession): UserProfile {
   return {
@@ -116,15 +115,12 @@ export default function App() {
   const [checkins, setCheckins] = useState<Checkin[]>([]);
   const [profile, setProfile] = useState<UserProfile>(() => (session ? profileFromSession(session) : initialState.profile));
   const [aiAnalysisForm, setAiAnalysisForm] = useState<AiAnalysisFormState>(() => createDefaultAiAnalysisFormState(initialState.destinations));
-  const [aiAnalysisResult, setAiAnalysisResult] = useState<AiAnalysisResult | null>(null);
+  const [aiAnalysisResult, setAiAnalysisResult] = useState<EditableTravelPlan | null>(null);
   const [aiAnalysisStatus, setAiAnalysisStatus] = useState("");
   const [isGeneratingPlan, setIsGeneratingPlan] = useState(false);
   const [isSavingPlan, setIsSavingPlan] = useState(false);
   const [isAdjustingPlan, setIsAdjustingPlan] = useState(false);
   const [aiPlanMessages, setAiPlanMessages] = useState<AiPlanChatMessage[]>([]);
-  const [aiGameStatus, setAiGameStatus] = useState<AiGameStatus | null>(null);
-  const [isLoadingAiGameStatus, setIsLoadingAiGameStatus] = useState(Boolean(session));
-  const [isStartingAiGame, setIsStartingAiGame] = useState(false);
   const [activeTab, setActiveTab] = useState<TabId>("home");
   const [selectedPostId, setSelectedPostId] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState<string>(categories[0]);
@@ -201,7 +197,6 @@ export default function App() {
     setFriendSearchResults([]);
     setTravelPlans([]);
     setCheckins([]);
-    setAiGameStatus(null);
     setProfile(initialState.profile);
     setSelectedUser(null);
     setChatUser(null);
@@ -232,10 +227,9 @@ export default function App() {
 
   const refreshSessionData = useCallback(async (currentSession: AuthSession) => {
     setIsLoading(true);
-    setIsLoadingAiGameStatus(true);
     setError("");
     try {
-      const [me, nextPosts, nextNotifications, nextConversations, nextFriendsOverview, nextTripMateOverview, drafts, plans, nextCheckins, nextAiGameStatus] = await Promise.all([
+      const [me, nextPosts, nextNotifications, nextConversations, nextFriendsOverview, nextTripMateOverview, drafts, plans, nextCheckins] = await Promise.all([
         getMe(),
         getPosts({
           category: activeCategory === categories[0] ? null : activeCategory,
@@ -247,8 +241,7 @@ export default function App() {
         getTripMateRequests(),
         getDrafts(),
         getTravelPlans(),
-        getCheckins(),
-        getAiGameStatus()
+        getCheckins()
       ]);
       const nextSession = { ...currentSession, user: me };
       saveSession(nextSession);
@@ -263,12 +256,10 @@ export default function App() {
       setDraft(drafts[0] ?? emptyDraft);
       setTravelPlans(plans);
       setCheckins(nextCheckins);
-      setAiGameStatus(nextAiGameStatus);
     } catch (requestError) {
       handleError(requestError);
     } finally {
       setIsLoading(false);
-      setIsLoadingAiGameStatus(false);
     }
   }, [activeCategory, getUnreadMessageIds, handleError, selectedDestination]);
 
@@ -306,73 +297,6 @@ export default function App() {
 
     getComments(selectedPostId).then(setComments).catch(handleError);
   }, [handleError, selectedPostId]);
-
-  useEffect(() => {
-    if (!session) return;
-
-    let active = true;
-    const removePromise = CapacitorApp.addListener("backButton", () => {
-      if (!active) return;
-      if (runTopBackLayer()) return;
-
-      const action = getNextBackAction({
-        hasUpdateDialog: Boolean(appUpdate.update),
-        hasMessageToast: Boolean(messageToast?.lastMessage),
-        hasChatModal: Boolean(chatUser),
-        hasTripMatesModal: isTripMatesOpen,
-        hasFriendsModal: isFriendsOpen,
-        hasUserProfileModal: Boolean(selectedUser),
-        hasSelectedPost: Boolean(selectedPostId),
-        activeTab
-      });
-
-      if (action === "dismiss-update") {
-        appUpdate.dismiss();
-        return;
-      }
-      if (action === "dismiss-toast") {
-        setMessageToast(null);
-        return;
-      }
-      if (action === "close-chat") {
-        setChatUser(null);
-        setChatMessages([]);
-        return;
-      }
-      if (action === "close-tripmates") {
-        setIsTripMatesOpen(false);
-        return;
-      }
-      if (action === "close-friends") {
-        setIsFriendsOpen(false);
-        return;
-      }
-      if (action === "close-user-profile") {
-        setSelectedUser(null);
-        return;
-      }
-      if (action === "close-post") {
-        setSelectedPostId(null);
-        return;
-      }
-      void CapacitorApp.exitApp();
-    });
-
-    return () => {
-      active = false;
-      void removePromise.then((listener) => listener.remove());
-    };
-  }, [
-    activeTab,
-    appUpdate,
-    chatUser,
-    isFriendsOpen,
-    isTripMatesOpen,
-    messageToast,
-    selectedPostId,
-    selectedUser,
-    session
-  ]);
 
   const handleAuthed = (nextSession: AuthSession) => {
     saveSession(nextSession);
@@ -518,22 +442,6 @@ export default function App() {
     setError("");
     try {
       const user = await uploadAvatar(file);
-      const nextSession = session ? { ...session, user } : null;
-      if (nextSession) {
-        saveSession(nextSession);
-        setSession(nextSession);
-      }
-      setProfile({ name: user.nickname, avatar: user.avatar, bio: user.bio, birthday: user.birthday ?? "", hobbies: user.hobbies ?? "" });
-    } catch (requestError) {
-      handleError(requestError);
-      throw requestError;
-    }
-  };
-
-  const updateEmail = async (input: { newEmail: string; verificationCode: string }) => {
-    setError("");
-    try {
-      const user = await changeEmail(input);
       const nextSession = session ? { ...session, user } : null;
       if (nextSession) {
         saveSession(nextSession);
@@ -694,65 +602,23 @@ export default function App() {
     setCheckins((current) => current.filter((c) => c.id !== id));
   };
 
-  const refreshAiGameStatus = useCallback(async () => {
-    if (!session) return;
-    setIsLoadingAiGameStatus(true);
-    try {
-      setAiGameStatus(await getAiGameStatus());
-    } catch (requestError) {
-      handleError(requestError);
-    } finally {
-      setIsLoadingAiGameStatus(false);
-    }
-  }, [handleError, session]);
-
-  const beginAiGame = async () => {
-    setIsStartingAiGame(true);
-    setError("");
-    try {
-      const result = await startAiGame();
-      setAiGameStatus(result.status);
-      return result.round;
-    } catch (requestError) {
-      handleError(requestError);
-      throw requestError;
-    } finally {
-      setIsStartingAiGame(false);
-    }
-  };
-
-  const completeAiGame = async (roundId: string, won: boolean, durationMs: number) => {
-    try {
-      const result = await finishAiGame({ roundId, won, durationMs });
-      setAiGameStatus(result.status);
-      setAiAnalysisStatus(won ? "小游戏挑战成功，已获得 1 次 AI 分析机会。" : "小游戏挑战结束，这次没有获得 AI 分析机会。");
-    } catch (requestError) {
-      handleError(requestError);
-      await refreshAiGameStatus();
-    }
-  };
-
-  const createAiPlan = async (form: AiAnalysisFormState) => {
-    if ((aiGameStatus?.aiPlanCredits ?? 0) <= 0) {
-      setAiAnalysisStatus("AI 分析机会不足，先完成小游戏挑战。");
-      return;
-    }
+    const createAiPlan = async (form: AiAnalysisFormState) => {
     setIsGeneratingPlan(true);
     setAiAnalysisStatus("正在生成旅行方案...");
     try {
       const generated = await generateTripPlan(form);
-      const references = generated.references
-        .map((reference) => posts.find((post) => post.id === reference.id))
-        .filter((post): post is TravelPost => Boolean(post));
-      setAiAnalysisResult({
-        title: generated.title,
-        summary: generated.summary,
-        days: generated.days,
-        references: references.length ? references : posts.slice(0, 4)
-      });
+      setAiAnalysisResult(
+        createEditablePlanFromAi(form, {
+          title: generated.title,
+          summary: generated.summary,
+          days: generated.days,
+          references: generated.references,
+          routeMode: generated.routeMode,
+          routeStops: generated.routeStops,
+          routeSegments: generated.routeSegments
+        })
+      );
       setAiPlanMessages([]);
-      if (generated.aiGameStatus) setAiGameStatus(generated.aiGameStatus);
-      else await refreshAiGameStatus();
       setAiAnalysisStatus(generated.message || (generated.usedAi ? "AI 旅行方案已生成。" : "已生成本地参考方案。"));
     } catch (requestError) {
       handleError(requestError);
@@ -762,8 +628,8 @@ export default function App() {
     }
   };
 
-  const adjustCurrentAiPlan = async (instruction: string) => {
-    if (!aiAnalysisResult) return;
+  const adjustCurrentAiPlan = async (instruction: string, currentPlan: EditableTravelPlan) => {
+    if (!currentPlan) return;
 
     const trimmed = instruction.trim();
     if (!trimmed) return;
@@ -778,26 +644,24 @@ export default function App() {
         instruction: trimmed,
         history: aiPlanMessages,
         currentPlan: {
-          title: aiAnalysisResult.title,
-          summary: aiAnalysisResult.summary,
-          days: aiAnalysisResult.days,
-          references: aiAnalysisResult.references.map((post) => ({
-            id: post.id,
-            title: post.title,
-            location: post.location,
-            destination: post.destination ?? post.destinationId
-          }))
+          title: currentPlan.title,
+          summary: currentPlan.summary,
+          days: currentPlan.itinerary,
+          references: currentPlan.references,
+          routeMode: currentPlan.routeMode,
+          routeStops: currentPlan.routeStops
         }
       });
 
-      const references = adjusted.references
-        .map((reference) => posts.find((post) => post.id === reference.id))
-        .filter((post): post is TravelPost => Boolean(post));
       setAiAnalysisResult({
+        ...currentPlan,
         title: adjusted.title,
         summary: adjusted.summary,
-        days: adjusted.days,
-        references: references.length ? references : aiAnalysisResult.references
+        itinerary: adjusted.days,
+        references: adjusted.references,
+        routeMode: adjusted.routeMode,
+        routeStops: adjusted.routeStops,
+        routeSegments: adjusted.routeSegments
       });
       setAiPlanMessages((current) => [
         ...current,
@@ -814,31 +678,29 @@ export default function App() {
     }
   };
 
-  const saveCurrentAiPlan = async () => {
-    if (!aiAnalysisResult) return;
+  const saveCurrentAiPlan = async (plan: EditableTravelPlan) => {
+    if (!plan) return;
     setIsSavingPlan(true);
     setAiAnalysisStatus("");
     try {
       const saved = await saveTravelPlan({
-        title: aiAnalysisResult.title,
-        destination: aiAnalysisForm.destination,
-        fromCity: aiAnalysisForm.fromCity,
-        budget: aiAnalysisForm.budget,
-        days: Math.max(1, Math.min(10, Number.parseInt(aiAnalysisForm.days, 10) || 3)),
-        people: aiAnalysisForm.people,
-        transport: aiAnalysisForm.transport,
-        stay: aiAnalysisForm.stay,
-        preferences: aiAnalysisForm.preferences,
-        summary: aiAnalysisResult.summary,
-        itinerary: aiAnalysisResult.days,
-        references: aiAnalysisResult.references.map((post) => ({
-          id: post.id,
-          title: post.title,
-          location: post.location,
-          destination: post.destination ?? post.destinationId
-        }))
+        title: plan.title,
+        destination: plan.destination,
+        fromCity: plan.fromCity,
+        budget: plan.budget,
+        days: plan.days,
+        people: plan.people,
+        transport: plan.transport,
+        stay: plan.stay,
+        preferences: plan.preferences,
+        summary: plan.summary,
+        itinerary: plan.itinerary,
+        references: plan.references,
+        routeMode: plan.routeMode,
+        routeStops: plan.routeStops,
+        routeSegments: plan.routeSegments
       });
-      setTravelPlans((current) => [saved, ...current.filter((plan) => plan.id !== saved.id)]);
+      setTravelPlans((current) => [saved, ...current.filter((item) => item.id !== saved.id)]);
       setAiAnalysisStatus("旅行方案已保存到我的页面。");
     } catch (requestError) {
       handleError(requestError);
@@ -846,6 +708,64 @@ export default function App() {
     } finally {
       setIsSavingPlan(false);
     }
+  };
+
+  const saveEditedTravelPlan = async (id: string, plan: EditableTravelPlan) => {
+    const saved = await updateTravelPlan(id, {
+      title: plan.title,
+      destination: plan.destination,
+      fromCity: plan.fromCity,
+      budget: plan.budget,
+      days: plan.days,
+      people: plan.people,
+      transport: plan.transport,
+      stay: plan.stay,
+      preferences: plan.preferences,
+      summary: plan.summary,
+      itinerary: plan.itinerary,
+      references: plan.references,
+      routeMode: plan.routeMode,
+      routeStops: plan.routeStops,
+      routeSegments: plan.routeSegments
+    });
+    setTravelPlans((current) => current.map((item) => (item.id === id ? saved : item)));
+  };
+
+  const adjustSavedTravelPlan = async (_id: string, instruction: string, currentPlan: EditableTravelPlan) => {
+    const trimmed = instruction.trim();
+    if (!trimmed) return currentPlan;
+
+    const adjusted = await adjustTripPlan({
+      destination: currentPlan.destination,
+      fromCity: currentPlan.fromCity,
+      budget: currentPlan.budget,
+      days: String(currentPlan.days),
+      people: currentPlan.people,
+      transport: currentPlan.transport,
+      stay: currentPlan.stay,
+      preferences: currentPlan.preferences,
+      instruction: trimmed,
+      history: [],
+      currentPlan: {
+        title: currentPlan.title,
+        summary: currentPlan.summary,
+        days: currentPlan.itinerary,
+        references: currentPlan.references,
+        routeMode: currentPlan.routeMode,
+        routeStops: currentPlan.routeStops
+      }
+    });
+
+    return {
+      ...currentPlan,
+      title: adjusted.title,
+      summary: adjusted.summary,
+      itinerary: adjusted.days,
+      references: adjusted.references,
+      routeMode: adjusted.routeMode,
+      routeStops: adjusted.routeStops,
+      routeSegments: adjusted.routeSegments
+    };
   };
 
   const openDestination = (destinationId: string) => {
@@ -920,16 +840,12 @@ export default function App() {
           isAdjustingPlan={isAdjustingPlan}
           status={aiAnalysisStatus}
           adjustmentMessages={aiPlanMessages}
-          aiGameStatus={aiGameStatus}
-          isLoadingAiGameStatus={isLoadingAiGameStatus}
-          isStartingAiGame={isStartingAiGame}
           onFormStateChange={setAiAnalysisForm}
           onGenerate={createAiPlan}
           onAdjustPlan={adjustCurrentAiPlan}
           onSavePlan={saveCurrentAiPlan}
+          onResultChange={setAiAnalysisResult}
           onOpenPost={(post) => void openPostDetail(post)}
-          onStartAiGame={beginAiGame}
-          onFinishAiGame={completeAiGame}
         />
       );
     }
@@ -957,7 +873,6 @@ export default function App() {
     return (
       <ProfileScreen
         profile={profile}
-        currentEmail={session.user.email}
         userId={session.user.id}
         posts={posts}
         travelPlans={travelPlans}
@@ -965,14 +880,14 @@ export default function App() {
         draft={draft}
         onUpdateProfile={updateProfile}
         onUpdateAvatar={updateAvatar}
-        onSendChangeEmailCode={sendChangeEmailCode}
-        onChangeEmail={updateEmail}
         onLogout={logout}
         onOpenPost={(post) => void openPostDetail(post)}
         onGoPublish={() => setActiveTab("publish")}
         onAddCheckin={addCheckin}
         onUpdateCheckin={editCheckin}
         onDeleteCheckin={removeCheckin}
+        onUpdateTravelPlan={saveEditedTravelPlan}
+        onAdjustTravelPlan={adjustSavedTravelPlan}
       />
     );
   };
@@ -1074,3 +989,4 @@ export default function App() {
     </div>
   );
 }
+

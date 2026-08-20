@@ -1,20 +1,20 @@
-import { Bookmark, Bot, Camera, Edit3, FileText, LogOut, Mail, PenLine, ShieldCheck, X } from "lucide-react";
+import { Bookmark, Bot, Camera, Edit3, FileText, LogOut, PenLine, Pencil, Send, X } from "lucide-react";
 import type { ChangeEvent } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CheckinTimeline } from "../components/CheckinTimeline";
 import { DatePickerModal, formatDateValueLabel } from "../components/DatePickerModal";
 import { EmptyState } from "../components/EmptyState";
-import { useBackLayer } from "../navigation/useBackLayer";
-import type { Checkin, CheckinInput, Draft, TravelPlan, TravelPost, UserProfile } from "../types";
-import { isValidEmailFormat } from "../utils/authEmailMemory";
+import { PlanEditor } from "../components/plan-editor/PlanEditor";
+import { createEditablePlanFromTravelPlan } from "../components/plan-editor/planEditorState";
+import type { Checkin, CheckinInput, Draft, EditableTravelPlan, TravelPlan, TravelPost, UserProfile } from "../types";
 import { fallbackAvatarImage, getDisplayAvatar } from "../utils/mediaUrl";
+import type { AiPlanChatMessage } from "../api/ai";
 
 const fallbackTravelImage =
   "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=1200&q=80";
 
 export function ProfileScreen({
   profile,
-  currentEmail,
   userId,
   posts,
   travelPlans,
@@ -22,17 +22,16 @@ export function ProfileScreen({
   draft,
   onUpdateProfile,
   onUpdateAvatar,
-  onSendChangeEmailCode,
-  onChangeEmail,
   onLogout,
   onOpenPost,
   onGoPublish,
   onAddCheckin,
   onUpdateCheckin,
-  onDeleteCheckin
+  onDeleteCheckin,
+  onUpdateTravelPlan,
+  onAdjustTravelPlan
 }: {
   profile: UserProfile;
-  currentEmail: string;
   userId: string;
   posts: TravelPost[];
   travelPlans: TravelPlan[];
@@ -40,14 +39,14 @@ export function ProfileScreen({
   draft: Draft;
   onUpdateProfile: (profile: UserProfile) => Promise<void> | void;
   onUpdateAvatar: (file: File) => Promise<void> | void;
-  onSendChangeEmailCode: (newEmail: string) => Promise<void> | void;
-  onChangeEmail: (input: { newEmail: string; verificationCode: string }) => Promise<void> | void;
   onLogout: () => void;
   onOpenPost: (post: TravelPost) => void;
   onGoPublish: () => void;
   onAddCheckin: (input: CheckinInput) => Promise<void>;
   onUpdateCheckin: (id: string, input: CheckinInput) => Promise<void>;
   onDeleteCheckin: (id: string) => Promise<void>;
+  onUpdateTravelPlan: (id: string, plan: EditableTravelPlan) => Promise<void>;
+  onAdjustTravelPlan: (id: string, instruction: string, plan: EditableTravelPlan) => Promise<EditableTravelPlan>;
 }) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [name, setName] = useState(profile.name);
@@ -60,18 +59,12 @@ export function ProfileScreen({
   const [isSaving, setIsSaving] = useState(false);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const [isBirthdayPickerOpen, setIsBirthdayPickerOpen] = useState(false);
-  const [isEmailModalOpen, setIsEmailModalOpen] = useState(false);
-  const [newEmail, setNewEmail] = useState("");
-  const [emailCode, setEmailCode] = useState("");
-  const [emailStatus, setEmailStatus] = useState("");
-  const [isSendingEmailCode, setIsSendingEmailCode] = useState(false);
-  const [isChangingEmail, setIsChangingEmail] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState<TravelPlan | null>(null);
-
-  useBackLayer("profile-ai-plan", Boolean(selectedPlan), () => setSelectedPlan(null), 80);
-  useBackLayer("profile-birthday-picker", isBirthdayPickerOpen, () => setIsBirthdayPickerOpen(false), 75);
-  useBackLayer("profile-email", isEmailModalOpen, () => setIsEmailModalOpen(false), 72);
-  useBackLayer("profile-edit", isEditing, () => setIsEditing(false), 70);
+  const [editingPlan, setEditingPlan] = useState<EditableTravelPlan | null>(null);
+  const [isSavingPlan, setIsSavingPlan] = useState(false);
+  const [isAdjustingPlan, setIsAdjustingPlan] = useState(false);
+  const [adjustmentText, setAdjustmentText] = useState("");
+  const [adjustmentMessages, setAdjustmentMessages] = useState<AiPlanChatMessage[]>([]);
 
   useEffect(() => {
     setName(profile.name);
@@ -83,6 +76,10 @@ export function ProfileScreen({
   const publishedPosts = useMemo(() => posts.filter((post) => post.author.id === userId), [posts, userId]);
   const collectedPosts = useMemo(() => posts.filter((post) => post.collected), [posts]);
   const hasDraft = Boolean(draft.title.trim() || draft.content.trim() || draft.location.trim());
+  const selectedPlanReferencePosts = useMemo(
+    () => (selectedPlan ? selectedPlan.references.map((reference) => posts.find((post) => post.id === reference.id)).filter((post): post is TravelPost => Boolean(post)) : []),
+    [posts, selectedPlan]
+  );
 
   const openEditor = () => {
     setName(profile.name);
@@ -113,61 +110,6 @@ export function ProfileScreen({
     }
   };
 
-  const openEmailEditor = () => {
-    setNewEmail("");
-    setEmailCode("");
-    setEmailStatus("");
-    setIsEmailModalOpen(true);
-  };
-
-  const sendEmailCode = async () => {
-    const normalizedEmail = newEmail.trim();
-    setEmailStatus("");
-    if (!isValidEmailFormat(normalizedEmail)) {
-      setEmailStatus("请输入正确的邮箱格式。");
-      return;
-    }
-    if (normalizedEmail.toLowerCase() === currentEmail.trim().toLowerCase()) {
-      setEmailStatus("新邮箱不能和当前邮箱相同。");
-      return;
-    }
-
-    setIsSendingEmailCode(true);
-    try {
-      await onSendChangeEmailCode(normalizedEmail);
-      setEmailStatus("验证码已发送，请查收新邮箱。");
-    } catch (error) {
-      setEmailStatus(error instanceof Error ? error.message : "验证码发送失败。");
-    } finally {
-      setIsSendingEmailCode(false);
-    }
-  };
-
-  const saveEmail = async () => {
-    const normalizedEmail = newEmail.trim();
-    const code = emailCode.trim();
-    setEmailStatus("");
-    if (!isValidEmailFormat(normalizedEmail)) {
-      setEmailStatus("请输入正确的邮箱格式。");
-      return;
-    }
-    if (!/^\d{6}$/.test(code)) {
-      setEmailStatus("请输入 6 位邮箱验证码。");
-      return;
-    }
-
-    setIsChangingEmail(true);
-    try {
-      await onChangeEmail({ newEmail: normalizedEmail, verificationCode: code });
-      setStatus("绑定邮箱已更新。");
-      setIsEmailModalOpen(false);
-    } catch (error) {
-      setEmailStatus(error instanceof Error ? error.message : "邮箱修改失败。");
-    } finally {
-      setIsChangingEmail(false);
-    }
-  };
-
   const openBirthdayPicker = () => {
     setIsBirthdayPickerOpen(true);
   };
@@ -186,6 +128,46 @@ export function ProfileScreen({
       setStatus(error instanceof Error ? error.message : "头像上传失败。");
     } finally {
       setIsUploadingAvatar(false);
+    }
+  };
+
+  const openTravelPlan = (plan: TravelPlan) => {
+    setSelectedPlan(plan);
+    setEditingPlan(null);
+    setAdjustmentText("");
+    setAdjustmentMessages([]);
+  };
+
+  const saveTravelPlan = async (planValue?: EditableTravelPlan) => {
+    const nextPlan = planValue ?? editingPlan;
+    if (!selectedPlan || !nextPlan) return;
+    setIsSavingPlan(true);
+    try {
+      await onUpdateTravelPlan(selectedPlan.id, nextPlan);
+      setSelectedPlan({
+        ...selectedPlan,
+        ...nextPlan
+      });
+      setEditingPlan(null);
+    } finally {
+      setIsSavingPlan(false);
+    }
+  };
+
+  const submitAdjustment = async () => {
+    if (!selectedPlan || !editingPlan) return;
+    const trimmed = adjustmentText.trim();
+    if (!trimmed || isAdjustingPlan) return;
+    setIsAdjustingPlan(true);
+    setAdjustmentText("");
+    try {
+      const nextPlan = await onAdjustTravelPlan(selectedPlan.id, trimmed, editingPlan);
+      setEditingPlan(nextPlan);
+      setAdjustmentMessages((current) => [...current, { role: "user", content: trimmed }, { role: "assistant", content: "已根据你的要求调整方案。" }]);
+    } catch {
+      setAdjustmentMessages((current) => [...current, { role: "user", content: trimmed }]);
+    } finally {
+      setIsAdjustingPlan(false);
     }
   };
 
@@ -243,17 +225,6 @@ export function ProfileScreen({
             </div>
             <p className="mt-1 line-clamp-2 text-sm leading-relaxed text-slate-500">{profile.bio || "还没有填写简介。"}</p>
             {profile.hobbies ? <p className="mt-2 truncate text-xs font-semibold text-slate-400">爱好：{profile.hobbies}</p> : null}
-            <div className="mt-3 flex min-w-0 items-center gap-2 rounded-2xl bg-slate-50 px-3 py-2">
-              <Mail className="h-4 w-4 shrink-0 text-slate-400" />
-              <span className="min-w-0 flex-1 truncate text-xs font-semibold text-slate-500">{currentEmail}</span>
-              <button
-                type="button"
-                onClick={openEmailEditor}
-                className="shrink-0 rounded-full bg-white px-3 py-1.5 text-xs font-bold text-slate-700 shadow-sm ring-1 ring-slate-200 active:scale-95"
-              >
-                修改邮箱
-              </button>
-            </div>
           </div>
         </div>
 
@@ -276,12 +247,7 @@ export function ProfileScreen({
       {status ? <div className="mt-4 rounded-2xl bg-slate-900 px-4 py-3 text-sm font-semibold leading-relaxed text-white">{status}</div> : null}
 
       <div className="mt-4">
-        <CheckinTimeline
-          checkins={checkins}
-          onAdd={onAddCheckin}
-          onUpdate={onUpdateCheckin}
-          onDelete={onDeleteCheckin}
-        />
+        <CheckinTimeline checkins={checkins} onAdd={onAddCheckin} onUpdate={onUpdateCheckin} onDelete={onDeleteCheckin} />
       </div>
 
       <section className="mt-4 rounded-[28px] bg-white p-5 shadow-sm ring-1 ring-slate-200">
@@ -290,16 +256,14 @@ export function ProfileScreen({
           <h2 className="text-base font-bold text-slate-950">我的 AI 方案</h2>
         </div>
         {travelPlans.length === 0 ? (
-          <p className="rounded-[22px] bg-slate-50 p-4 text-sm font-semibold leading-relaxed text-slate-400">
-            暂无保存的旅行方案，去 AI 分析生成后可以保存到这里。
-          </p>
+          <p className="rounded-[22px] bg-slate-50 p-4 text-sm font-semibold leading-relaxed text-slate-400">暂无保存的旅行方案，去 AI 分析生成后可以保存到这里。</p>
         ) : (
           <div className="space-y-3">
             {travelPlans.slice(0, 4).map((plan) => (
               <button
                 key={plan.id}
                 type="button"
-                onClick={() => setSelectedPlan(plan)}
+                onClick={() => openTravelPlan(plan)}
                 className="w-full rounded-[22px] bg-slate-50 p-4 text-left active:scale-[0.99]"
               >
                 <div className="flex items-start justify-between gap-3">
@@ -330,9 +294,7 @@ export function ProfileScreen({
             继续编辑
           </button>
         </div>
-        <p className="mt-3 text-sm leading-relaxed text-slate-500">
-          {hasDraft ? `${draft.title || "未命名草稿"}，保存于 ${draft.updatedAt || "最近"}` : "暂无草稿。"}
-        </p>
+        <p className="mt-3 text-sm leading-relaxed text-slate-500">{hasDraft ? `${draft.title || "未命名草稿"}，保存于 ${draft.updatedAt || "最近"}` : "暂无草稿。"}</p>
       </section>
 
       <section className="mt-5">
@@ -459,80 +421,6 @@ export function ProfileScreen({
         </div>
       ) : null}
 
-      {isEmailModalOpen ? (
-        <div className="fixed inset-0 z-[65] grid place-items-center bg-slate-950/35 px-5 backdrop-blur-sm">
-          <section className="w-full max-w-[420px] rounded-[30px] bg-white p-5 shadow-2xl ring-1 ring-slate-200">
-            <div className="mb-4 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <Mail className="h-5 w-5 text-slate-500" />
-                <h2 className="text-lg font-extrabold text-slate-950">修改邮箱</h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsEmailModalOpen(false)}
-                aria-label="关闭修改邮箱"
-                className="grid h-9 w-9 place-items-center rounded-full bg-slate-100 text-slate-600 active:scale-95"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="rounded-[22px] bg-slate-50 p-4">
-              <p className="text-xs font-bold text-slate-400">当前邮箱</p>
-              <p className="mt-1 truncate text-sm font-bold text-slate-700">{currentEmail}</p>
-            </div>
-
-            <div className="mt-4 space-y-3">
-              <label className="block">
-                <span className="mb-1 block text-xs font-bold text-slate-400">新邮箱</span>
-                <input
-                  type="email"
-                  value={newEmail}
-                  onChange={(event) => setNewEmail(event.target.value)}
-                  placeholder="输入新的绑定邮箱"
-                  className="h-12 w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 text-sm font-semibold text-slate-900 outline-none focus:border-slate-400"
-                />
-              </label>
-              <label className="block">
-                <span className="mb-1 block text-xs font-bold text-slate-400">邮箱验证码</span>
-                <div className="grid grid-cols-[1fr_126px] gap-2">
-                  <div className="relative">
-                    <ShieldCheck className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                    <input
-                      inputMode="numeric"
-                      maxLength={6}
-                      value={emailCode}
-                      onChange={(event) => setEmailCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
-                      placeholder="6位验证码"
-                      className="h-12 w-full rounded-2xl border border-slate-200 bg-slate-50 pl-10 pr-3 text-sm font-semibold text-slate-900 outline-none focus:border-slate-400"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={sendEmailCode}
-                    disabled={isSendingEmailCode}
-                    className="h-12 rounded-2xl bg-slate-950 px-3 text-sm font-bold text-white disabled:bg-slate-300"
-                  >
-                    {isSendingEmailCode ? "发送中" : "发送验证码"}
-                  </button>
-                </div>
-              </label>
-            </div>
-
-            {emailStatus ? <div className="mt-3 rounded-2xl bg-slate-50 px-4 py-3 text-sm font-semibold leading-relaxed text-slate-600">{emailStatus}</div> : null}
-
-            <div className="mt-5 grid grid-cols-2 gap-3">
-              <button type="button" onClick={() => setIsEmailModalOpen(false)} className="ios-button bg-slate-100 text-slate-800">
-                取消
-              </button>
-              <button type="button" onClick={saveEmail} disabled={isChangingEmail} className="ios-button bg-slate-950 text-white disabled:bg-slate-300">
-                保存邮箱
-              </button>
-            </div>
-          </section>
-        </div>
-      ) : null}
-
       {isBirthdayPickerOpen ? (
         <DatePickerModal
           value={birthday}
@@ -556,71 +444,139 @@ export function ProfileScreen({
                   {selectedPlan.fromCity || "出发城市"} → {selectedPlan.destination} · {selectedPlan.days}天 · {selectedPlan.people}人
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setSelectedPlan(null)}
-                aria-label="关闭 AI 方案"
-                className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-slate-100 text-slate-600 active:scale-95"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              <div className="flex items-center gap-2">
+                {!editingPlan ? (
+                  <button type="button" onClick={() => setEditingPlan(createEditablePlanFromTravelPlan(selectedPlan))} className="flex items-center gap-1 rounded-full bg-slate-100 px-3 py-2 text-xs font-bold text-slate-700">
+                    <Pencil className="h-3.5 w-3.5" />
+                    编辑
+                  </button>
+                ) : (
+                  <button type="button" onClick={() => setEditingPlan(null)} className="rounded-full bg-slate-100 px-3 py-2 text-xs font-bold text-slate-700">
+                    取消编辑
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setSelectedPlan(null)}
+                  aria-label="关闭 AI 方案"
+                  className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-slate-100 text-slate-600 active:scale-95"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
             </div>
 
             <div className="min-h-0 flex-1 overflow-y-auto p-5">
-              <div className="grid grid-cols-2 gap-2">
-                <div className="rounded-2xl bg-slate-50 p-3">
-                  <p className="text-xs font-bold text-slate-400">预算</p>
-                  <p className="mt-1 text-sm font-extrabold text-slate-950">{selectedPlan.budget || "未填写"}</p>
-                </div>
-                <div className="rounded-2xl bg-slate-50 p-3">
-                  <p className="text-xs font-bold text-slate-400">交通 / 住宿</p>
-                  <p className="mt-1 text-sm font-extrabold text-slate-950">
-                    {selectedPlan.transport} · {selectedPlan.stay}
-                  </p>
-                </div>
-              </div>
-
-              <div className="mt-4 rounded-[22px] bg-slate-50 p-4">
-                <h3 className="text-sm font-extrabold text-slate-950">方案总结</h3>
-                <p className="mt-2 text-sm leading-7 text-slate-600">{selectedPlan.summary}</p>
-              </div>
-
-              <div className="mt-4 space-y-3">
-                {selectedPlan.itinerary.map((day) => (
-                  <div key={day.title} className="rounded-[22px] bg-slate-50 p-4">
-                    <h3 className="text-sm font-extrabold text-slate-950">{day.title}</h3>
-                    <ul className="mt-2 space-y-2 text-sm leading-6 text-slate-600">
-                      {day.items.map((item) => (
-                        <li key={item}>{item}</li>
-                      ))}
-                    </ul>
+              {editingPlan ? (
+                <PlanEditor
+                  value={editingPlan}
+                  onChange={setEditingPlan}
+                  onSave={saveTravelPlan}
+                  isSaving={isSavingPlan}
+                  saveLabel="更新方案"
+                  references={selectedPlanReferencePosts}
+                  onOpenPost={onOpenPost}
+                  footer={
+                    <div className="rounded-[22px] bg-slate-50 p-4">
+                      <div className="mb-3 flex items-center gap-2">
+                        <Bot className="h-4 w-4 text-slate-500" />
+                        <h4 className="text-sm font-extrabold text-slate-950">继续让 AI 调整</h4>
+                      </div>
+                      {adjustmentMessages.length ? (
+                        <div className="mb-3 max-h-40 space-y-2 overflow-y-auto pr-1">
+                          {adjustmentMessages.slice(-6).map((message, index) => (
+                            <div
+                              key={`${message.role}-${index}-${message.content}`}
+                              className={`rounded-2xl px-3 py-2 text-xs font-semibold leading-5 ${
+                                message.role === "user" ? "ml-8 bg-slate-950 text-white" : "mr-8 bg-white text-slate-500 ring-1 ring-slate-100"
+                              }`}
+                            >
+                              {message.content}
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="mb-3 text-xs leading-5 text-slate-400">可以继续说：第二天太赶了、把咖啡店加进来、预算再收一点。</p>
+                      )}
+                      <div className="flex items-end gap-2 rounded-2xl bg-white p-2 ring-1 ring-slate-100">
+                        <textarea
+                          value={adjustmentText}
+                          onChange={(event) => setAdjustmentText(event.target.value)}
+                          placeholder="输入新的调整要求"
+                          rows={2}
+                          className="min-w-0 flex-1 resize-none bg-transparent px-2 py-1 text-sm leading-6 text-slate-900 outline-none placeholder:text-slate-400"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void submitAdjustment()}
+                          disabled={isAdjustingPlan || !adjustmentText.trim()}
+                          className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-slate-950 text-white active:scale-95 disabled:bg-slate-300"
+                        >
+                          <Send className="h-4 w-4" />
+                        </button>
+                      </div>
+                      {isAdjustingPlan ? <p className="mt-2 text-xs font-semibold text-slate-400">正在按你的新要求调整...</p> : null}
+                    </div>
+                  }
+                />
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="rounded-2xl bg-slate-50 p-3">
+                      <p className="text-xs font-bold text-slate-400">预算</p>
+                      <p className="mt-1 text-sm font-extrabold text-slate-950">{selectedPlan.budget || "未填写"}</p>
+                    </div>
+                    <div className="rounded-2xl bg-slate-50 p-3">
+                      <p className="text-xs font-bold text-slate-400">交通 / 住宿</p>
+                      <p className="mt-1 text-sm font-extrabold text-slate-950">
+                        {selectedPlan.transport} · {selectedPlan.stay}
+                      </p>
+                    </div>
                   </div>
-                ))}
-              </div>
 
-              {selectedPlan.preferences.length ? (
-                <div className="mt-4 flex flex-wrap gap-2">
-                  {selectedPlan.preferences.map((preference) => (
-                    <span key={preference} className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-500">
-                      {preference}
-                    </span>
-                  ))}
-                </div>
-              ) : null}
+                  <div className="mt-4 rounded-[22px] bg-slate-50 p-4">
+                    <h3 className="text-sm font-extrabold text-slate-950">方案总结</h3>
+                    <p className="mt-2 text-sm leading-7 text-slate-600">{selectedPlan.summary}</p>
+                  </div>
 
-              {selectedPlan.references.length ? (
-                <div className="mt-4">
-                  <h3 className="mb-2 text-xs font-bold text-slate-400">参考站内游记</h3>
-                  <div className="space-y-2">
-                    {selectedPlan.references.map((reference) => (
-                      <div key={reference.id} className="rounded-2xl bg-slate-50 px-4 py-3">
-                        <p className="line-clamp-1 text-sm font-bold text-slate-950">{reference.title}</p>
-                        <p className="mt-1 text-xs font-semibold text-slate-400">{reference.location || reference.destination}</p>
+                  <div className="mt-4 space-y-3">
+                    {selectedPlan.itinerary.map((day) => (
+                      <div key={day.title} className="rounded-[22px] bg-slate-50 p-4">
+                        <h3 className="text-sm font-extrabold text-slate-950">{day.title}</h3>
+                        <ul className="mt-2 space-y-2 text-sm leading-6 text-slate-600">
+                          {day.items.map((item) => (
+                            <li key={item}>{item}</li>
+                          ))}
+                        </ul>
                       </div>
                     ))}
                   </div>
-                </div>
-              ) : null}
+
+                  {selectedPlan.preferences.length ? (
+                    <div className="mt-4 flex flex-wrap gap-2">
+                      {selectedPlan.preferences.map((preference) => (
+                        <span key={preference} className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-500">
+                          {preference}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  {selectedPlan.references.length ? (
+                    <div className="mt-4">
+                      <h3 className="mb-2 text-xs font-bold text-slate-400">参考站内游记</h3>
+                      <div className="space-y-2">
+                        {selectedPlan.references.map((reference) => (
+                          <div key={reference.id} className="rounded-2xl bg-slate-50 px-4 py-3">
+                            <p className="line-clamp-1 text-sm font-bold text-slate-950">{reference.title}</p>
+                            <p className="mt-1 text-xs font-semibold text-slate-400">{reference.location || reference.destination}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                </>
+              )}
             </div>
           </section>
         </div>
